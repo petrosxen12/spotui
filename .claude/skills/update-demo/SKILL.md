@@ -29,15 +29,16 @@ task demo:record
 ```
 
 This builds the `spotui-demo-record` image (cached after the first run), then runs
-`docs/screenshots/docker/record-demo.sh` inside it. That script builds `spotui`, scripts the TUI through `tmux` +
+`docs/screenshots/docker/record-demo.sh` inside it. That script builds `spotui-demo`, scripts the TUI through `tmux` +
 `asciinema rec`, and converts the result with `agg`. Both outputs land directly in `docs/screenshots/` on the host
 (the repo root is bind-mounted at `/workspace`):
 
 - `docs/screenshots/spotui-demo.cast`
 - `docs/screenshots/spotui-demo.gif`
 
-It mounts `~/.config/spotui` read-only so the demo shows a real logged-in session — make sure you're logged in
-locally first (`spotui login --client-id "$SPOTUI_CLIENT_ID"`) if the cast should show live Spotify data.
+It records `cmd/spotui-demo`: the real interface backed by an in-memory stand-in for Spotify with an invented
+library. No login is needed and nothing personal ends up in the recording. If a change calls a Spotify endpoint the
+stand-in does not know, add it to `cmd/spotui-demo/fake.go`.
 
 Verify the cast looks reasonable:
 

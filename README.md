@@ -6,7 +6,7 @@ Terminal Spotify controller with a CLI and Bubble Tea TUI, plus optional lightwe
 
 ![spotui TUI demo](./docs/screenshots/spotui-demo.gif)
 
-> GIFs connect to Spotify on load — give them a few seconds to show real activity.
+> Recorded from the real interface with a made-up sample library.
 
 Adaptive layout, live in a resized split pane alongside another program:
 
