@@ -10,6 +10,9 @@ type Device struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	IsActive bool   `json:"is_active"`
+	// VolumePercent is null when the device does not report a volume.
+	VolumePercent  *int `json:"volume_percent"`
+	SupportsVolume bool `json:"supports_volume"`
 }
 
 type Artist struct {

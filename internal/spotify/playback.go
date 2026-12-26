@@ -10,6 +10,8 @@ type PlaybackState struct {
 	IsPlaying            bool   `json:"is_playing"`
 	ProgressMS           int64  `json:"progress_ms"`
 	CurrentlyPlayingType string `json:"currently_playing_type"`
+	ShuffleState         bool   `json:"shuffle_state"`
+	RepeatState          string `json:"repeat_state"`
 	Context              struct {
 		URI string `json:"uri"`
 	} `json:"context"`

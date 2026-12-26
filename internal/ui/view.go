@@ -175,7 +175,7 @@ func (m model) playbarView(layout layoutMetrics) string {
 	}
 
 	progress := m.progressBar(layout.playbarProgressLen)
-	timing := formatDuration(m.playback.Progress) + " / " + formatDuration(m.playback.Duration)
+	timing := formatDuration(m.currentProgress()) + " / " + formatDuration(m.playback.Duration)
 	progressGroup := m.playbarProgressView(layout, progress, timing)
 	statusRow := m.playbarStatusRow(layout.bodyWidth, strings.ToLower(status), device)
 	if layout.playbarMinimal {
@@ -254,6 +254,9 @@ func (m model) playbarStatusRow(width int, status string, device string) string 
 	if connection := m.connectionBadge(width); connection != "" {
 		parts = append(parts, connection)
 	}
+	if width >= 64 {
+		parts = append(parts, m.playbackModes()...)
+	}
 	return statusRowStyle.Render(joinAndTruncate(width, "  ·  ", parts...))
 }
 
@@ -295,7 +298,7 @@ func (m model) resultsPanel(width int, layout layoutMetrics) string {
 	case listModeDevices:
 		header = "Devices"
 	case listModeHelp:
-		header = "Commands"
+		header = "Help"
 	case listModeSearch:
 		if m.query != "" {
 			header = fmt.Sprintf("Results for %q", m.query)
@@ -311,7 +314,7 @@ func (m model) resultsPanel(width int, layout layoutMetrics) string {
 	case listModeDevices:
 		countLabel = fmt.Sprintf("%d devices", m.resultCount)
 	case listModeHelp:
-		countLabel = fmt.Sprintf("%d commands", m.resultCount)
+		countLabel = fmt.Sprintf("%d shortcuts and commands", m.resultCount)
 	case listModeSearch:
 		if m.resultCount > 0 {
 			countLabel = fmt.Sprintf("%d items", m.resultCount)
@@ -396,9 +399,9 @@ func (m model) footerPanel(width int, layout layoutMetrics) string {
 		lines = append(lines, statusTone.Render(truncateText(currentAction, width)))
 	}
 	if layout.footerShowHints && banner == "" {
-		hint := "/ commands  ·  tab results  ·  ctrl+c quit"
+		hint := "? help  ·  / commands  ·  ↓ results  ·  ctrl+c quit"
 		if !m.inputFocused {
-			hint = "/ commands  ·  tab search  ·  q quit"
+			hint = "? help  ·  space play/pause  ·  n next  ·  tab search  ·  q quit"
 		}
 		lines = append(lines, commandHintStyle.Render(truncateText(hint, width)))
 	}

@@ -34,6 +34,10 @@ type PlayerService interface {
 	Resume(ctx context.Context) error
 	Next(ctx context.Context) error
 	Prev(ctx context.Context) error
+	SetVolume(ctx context.Context, percent int) error
+	Seek(ctx context.Context, position time.Duration) error
+	SetShuffle(ctx context.Context, enabled bool) error
+	SetRepeat(ctx context.Context, mode RepeatMode) error
 	GetPlaybackState(ctx context.Context) (PlaybackState, error)
 	GetCurrentTrackDetails(ctx context.Context) (TrackDetails, error)
 	ToggleLike(ctx context.Context) (bool, error)
@@ -179,52 +183,48 @@ func (s *Service) PlayPlaylist(ctx context.Context, ref string) error {
 	return nil
 }
 
-func (s *Service) Pause(ctx context.Context) error {
-	deviceID, err := s.resolvePlaybackDevice(ctx)
-	if err != nil {
-		return err
+// control runs a transport command on the active device, falling back to the preferred
+// one when Spotify reports that nothing is active.
+func (s *Service) control(ctx context.Context, run func(ctx context.Context, deviceID string) error) error {
+	err := run(ctx, "")
+	if spoterr.KindOf(err) == spoterr.KindNoActiveDevice {
+		deviceID, resolveErr := s.resolvePlaybackDevice(ctx)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		err = run(ctx, deviceID)
 	}
-	if err := s.client.Pause(ctx, deviceID); err != nil {
+	if err != nil {
 		return err
 	}
 	s.invalidateQueueCache()
 	return nil
 }
 
-func (s *Service) Resume(ctx context.Context) error {
-	deviceID, err := s.resolvePlaybackDevice(ctx)
-	if err != nil {
-		return err
+func (s *Service) Pause(ctx context.Context) error  { return s.control(ctx, s.client.Pause) }
+func (s *Service) Resume(ctx context.Context) error { return s.control(ctx, s.client.Resume) }
+func (s *Service) Next(ctx context.Context) error   { return s.control(ctx, s.client.Next) }
+func (s *Service) Prev(ctx context.Context) error   { return s.control(ctx, s.client.Previous) }
+
+func (s *Service) SetVolume(ctx context.Context, percent int) error {
+	if percent < 0 || percent > 100 {
+		return errors.New("volume must be between 0 and 100")
 	}
-	if err := s.client.Resume(ctx, deviceID); err != nil {
-		return err
-	}
-	s.invalidateQueueCache()
-	return nil
+	return s.client.SetVolume(ctx, percent)
 }
 
-func (s *Service) Next(ctx context.Context) error {
-	deviceID, err := s.resolvePlaybackDevice(ctx)
-	if err != nil {
-		return err
-	}
-	if err := s.client.Next(ctx, deviceID); err != nil {
-		return err
-	}
-	s.invalidateQueueCache()
-	return nil
+func (s *Service) Seek(ctx context.Context, position time.Duration) error {
+	return s.client.Seek(ctx, max(0, position))
 }
 
-func (s *Service) Prev(ctx context.Context) error {
-	deviceID, err := s.resolvePlaybackDevice(ctx)
-	if err != nil {
-		return err
-	}
-	if err := s.client.Previous(ctx, deviceID); err != nil {
-		return err
-	}
-	s.invalidateQueueCache()
-	return nil
+func (s *Service) SetShuffle(ctx context.Context, enabled bool) error {
+	defer s.invalidateQueueCache()
+	return s.client.SetShuffle(ctx, enabled)
+}
+
+func (s *Service) SetRepeat(ctx context.Context, mode RepeatMode) error {
+	defer s.invalidateQueueCache()
+	return s.client.SetRepeat(ctx, string(mode))
 }
 
 func (s *Service) GetPlaybackState(ctx context.Context) (PlaybackState, error) {
@@ -248,6 +248,12 @@ func (s *Service) GetPlaybackState(ctx context.Context) (PlaybackState, error) {
 		ItemURI:          state.Item.URI,
 		ContextURI:       state.Context.URI,
 		CurrentlyPlaying: state.CurrentlyPlayingType,
+		Shuffle:          state.ShuffleState,
+		Repeat:           RepeatMode(state.RepeatState),
+	}
+	if state.Device.SupportsVolume && state.Device.VolumePercent != nil {
+		playback.HasVolume = true
+		playback.Volume = *state.Device.VolumePercent
 	}
 
 	if nextItemName, nextArtistName, ok := s.getCachedQueue(playback.ItemURI, playback.Device.ID); ok {
@@ -418,7 +424,7 @@ func (s *Service) SetDeviceByID(ctx context.Context, id string) error {
 
 	for _, device := range devices {
 		if device.ID == id {
-			return s.selectDevice(device)
+			return s.selectAndTransfer(ctx, device)
 		}
 	}
 
@@ -436,7 +442,7 @@ func (s *Service) SetDeviceByName(ctx context.Context, substring string) (Device
 		return Device{}, err
 	}
 
-	return match, s.selectDevice(match)
+	return match, s.selectAndTransfer(ctx, match)
 }
 
 func (s *Service) LocalPlayerStatus(ctx context.Context) (LocalPlayerStatus, error) {
@@ -488,14 +494,15 @@ func (s *Service) UseLocalPlayer(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if status.Device.ID != "" {
-		return s.selectDevice(Device{
-			ID:   status.Device.ID,
-			Name: status.Device.Name,
-			Type: "Computer",
-		})
+	if status.Device.ID == "" {
+		if err := s.StartLocalPlayer(ctx); err != nil {
+			return err
+		}
+	} else if err := s.selectDevice(Device{ID: status.Device.ID, Name: status.Device.Name, Type: "Computer"}); err != nil {
+		return err
 	}
-	return s.StartLocalPlayer(ctx)
+	preferredID, _ := s.devicePreferences()
+	return s.transfer(ctx, preferredID)
 }
 
 func (s *Service) ResetLocalPlayer(ctx context.Context) error {
@@ -701,6 +708,27 @@ func (s *Service) selectDevice(device Device) error {
 		cfg.PreferredDeviceID = device.ID
 		cfg.LastUsedDevice = lastDevice(device, true)
 	})
+}
+
+func (s *Service) selectAndTransfer(ctx context.Context, device Device) error {
+	if err := s.selectDevice(device); err != nil {
+		return err
+	}
+	if device.IsActive {
+		return nil
+	}
+	return s.transfer(ctx, device.ID)
+}
+
+// transfer moves playback to a device that has already been saved as preferred. Spotify
+// answers "no active device" when there is no session to move, which is fine: the next
+// play command starts on the preferred device.
+func (s *Service) transfer(ctx context.Context, deviceID string) error {
+	err := s.client.Transfer(ctx, deviceID)
+	if err == nil || spoterr.KindOf(err) == spoterr.KindNoActiveDevice {
+		return nil
+	}
+	return fmt.Errorf("device saved, but playback could not move to it: %w", err)
 }
 
 // observeDevice records the device seen while polling. It runs every couple of seconds,

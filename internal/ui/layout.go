@@ -264,7 +264,7 @@ func (m model) progressBar(width int) string {
 		return strings.Repeat("─", width)
 	}
 
-	filled := int((m.playback.Progress * time.Duration(width)) / m.playback.Duration)
+	filled := int((m.currentProgress() * time.Duration(width)) / m.playback.Duration)
 	if filled < 0 {
 		filled = 0
 	}
@@ -298,6 +298,12 @@ func nextPollInterval(state app.PlaybackState) time.Duration {
 	}
 	if !state.IsPlaying {
 		return playbackPollIdle
+	}
+	// The progress bar advances on its own between polls, so poll early only to catch the
+	// next track starting.
+	if state.Duration > 0 {
+		remaining := state.Duration - state.Progress + 500*time.Millisecond
+		return max(time.Second, min(playbackPollActive, remaining))
 	}
 	return playbackPollActive
 }

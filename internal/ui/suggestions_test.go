@@ -11,6 +11,7 @@ import (
 )
 
 type stubPlayerService struct {
+	app.PlayerService
 	listDevices       func(context.Context) ([]app.Device, error)
 	trackDetails      func(context.Context) (app.TrackDetails, error)
 	toggleLike        func(context.Context) (bool, error)

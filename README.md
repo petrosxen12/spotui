@@ -19,7 +19,8 @@ Raw terminal recordings: [spotui-demo.cast](./docs/screenshots/spotui-demo.cast)
 - CLI and TUI in one binary
 - Spotify Authorization Code with PKCE
 - Search tracks and playlists, with fuzzy matching for `/device` and `/play`
-- Device listing and preferred-device selection
+- Playback keys for play/pause, skip, seek, volume, shuffle, repeat, and like
+- Device switching that moves the music with you
 - Optional managed local playback with `spotifyd`
 - Inline autocomplete and ghost completion
 - Adaptive layout that reflows from a wide terminal down to a narrow split pane
@@ -60,7 +61,9 @@ spotui login --client-id "$SPOTUI_CLIENT_ID"
 spotui devices
 spotui search "daft punk"
 spotui play track 3        # or a Spotify ID/URI, from search results
-spotui use kitchen         # set preferred device by substring match
+spotui use kitchen         # move playback to a device, by substring match
+spotui status              # what is playing
+spotui volume 40           # also: seek 1:30, shuffle on, repeat context
 spotui tui
 ```
 
@@ -89,7 +92,24 @@ On PipeWire desktops, leave `audio_device` empty unless you need to force a sink
 
 ## TUI
 
-Run `spotui tui` for the interactive interface: type a query and press `Enter` to search, `/help` for the slash-command list, `Tab` for autocomplete or to move between search and results. `Ctrl+C` quits from anywhere; `q` quits when the results list is focused.
+Run `spotui tui` for the interactive interface. Type a query and press `Enter` to search, then `↓` to move into the results and `Enter` to play.
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play or pause (also from an empty search box) |
+| `n` / `p` | Next or previous track |
+| `←` / `→` | Seek 10 seconds |
+| `-` / `+` | Volume |
+| `s` / `r` | Shuffle / cycle repeat |
+| `l` | Like or unlike the current track |
+| `d` | Devices; `Enter` moves playback to the selected one |
+| `/` | Command, with `Tab` / `Shift+Tab` to cycle suggestions |
+| `Tab` | Switch between search and results |
+| `Esc` | Go back |
+| `?` | All shortcuts and commands |
+| `q` / `Ctrl+C` | Quit (`q` is ordinary text while you are typing a search) |
+
+Letter keys and arrows control playback when the results list is focused.
 
 Quitting the TUI also stops the managed local player, including one started with `spotui local start`.
 

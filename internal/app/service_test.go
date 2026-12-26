@@ -570,6 +570,65 @@ func newPollingTestService(t *testing.T) *Service {
 	return &Service{cfg: cfg, client: spotifyapi.NewClient(cfg, staticTokenSource{}), local: stubLocalPlayerManager{}}
 }
 
+func TestPauseTargetsActiveDeviceThenFallsBackToPreferred(t *testing.T) {
+	for _, active := range []bool{true, false} {
+		cfg := testConfig(t)
+		cfg.PreferredDeviceID = "preferred"
+		var targets []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/me/player/devices" {
+				writeJSON(t, w, map[string]any{"devices": []map[string]any{{"id": "preferred", "name": "Desk"}}})
+				return
+			}
+			target := r.URL.Query().Get("device_id")
+			targets = append(targets, target)
+			if target == "" && !active {
+				http.NotFound(w, r)
+			}
+		}))
+		restore := rewriteSpotifyAPI(t, server.URL)
+		service := &Service{cfg: cfg, client: spotifyapi.NewClient(cfg, staticTokenSource{}), local: stubLocalPlayerManager{}}
+		err := service.Pause(context.Background())
+		restore()
+		server.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]string{true: "", false: ",preferred"}[active]; strings.Join(targets, ",") != want {
+			t.Errorf("active=%v: targets = %q, want %q", active, targets, want)
+		}
+	}
+}
+
+func TestSelectingDeviceMovesPlayback(t *testing.T) {
+	cfg := testConfig(t)
+	var transferred []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			var body struct {
+				DeviceIDs []string `json:"device_ids"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			transferred = body.DeviceIDs
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(t, w, map[string]any{"devices": []map[string]any{{"id": "k", "name": "Kitchen"}}})
+	}))
+	defer server.Close()
+	defer rewriteSpotifyAPI(t, server.URL)()
+	service := &Service{cfg: cfg, client: spotifyapi.NewClient(cfg, staticTokenSource{}), local: stubLocalPlayerManager{}}
+
+	if _, err := service.SetDeviceByName(context.Background(), "kit"); err != nil {
+		t.Fatal(err)
+	}
+	if len(transferred) != 1 || transferred[0] != "k" || cfg.PreferredDeviceID != "k" {
+		t.Fatalf("transferred = %v, preferred = %q; want k", transferred, cfg.PreferredDeviceID)
+	}
+}
+
 type staticTokenSource struct{}
 
 func (staticTokenSource) ValidAccessToken(context.Context) (string, error) {

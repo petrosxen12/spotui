@@ -111,7 +111,7 @@ func TestHighlightedSuggestionStaysVisible(t *testing.T) {
 		if view := m.suggestionsView(m.layoutMetrics()); !strings.Contains(view, "› "+m.suggestions[m.suggestionIndex].value) {
 			t.Fatalf("suggestion %d is highlighted off screen:\n%s", m.suggestionIndex, view)
 		}
-		m.cycleSuggestion()
+		m.cycleSuggestion(1)
 	}
 }
 

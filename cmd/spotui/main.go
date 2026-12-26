@@ -45,6 +45,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newNextCmd())
 	rootCmd.AddCommand(newPrevCmd())
 	rootCmd.AddCommand(newLocalCmd())
+	rootCmd.AddCommand(newPlaybackCmds()...)
 
 	return rootCmd
 }

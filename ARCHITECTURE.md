@@ -63,6 +63,8 @@ graph TD
   - playlist lists are cached in memory for 60 seconds
   - last-used device metadata is persisted after selection, or when observed playback moves to another device
   - config writes re-read the file and change only their own fields, so the TUI does not revert CLI edits
+- Sends pause, resume, and skip to the active device, using the order below only when none is active.
+- Moves playback when a device is selected.
 - Resolves playback devices in this order:
   - preferred device id
   - last used device id
@@ -74,7 +76,7 @@ graph TD
 - Renders playback state, search results, devices, help, and local-player status.
 - Uses `app.PlayerService` instead of calling auth or Spotify transport layers directly.
 - Polls playback state on an adaptive interval:
-  - active playback: about 1.5 seconds
+  - active playback: about 3 seconds, or sooner when the track is about to end; the progress bar advances locally in between
   - paused playback: 4 seconds
   - no active device: 6 seconds
   - each completed refresh replaces the pending timer, so actions never add extra polling loops

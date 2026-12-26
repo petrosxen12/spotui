@@ -31,8 +31,12 @@ var slashCommands = []slashCommand{
 	{name: "/prev", usage: "/prev", description: "go back to the previous item"},
 	{name: "/pause", usage: "/pause", description: "pause playback"},
 	{name: "/resume", usage: "/resume", description: "resume playback"},
+	{name: "/volume", usage: "/volume <0-100|+n|-n>", description: "set or change the volume"},
+	{name: "/seek", usage: "/seek <m:ss|+s|-s>", description: "jump within the current track"},
+	{name: "/shuffle", usage: "/shuffle", description: "toggle shuffle"},
+	{name: "/repeat", usage: "/repeat <off|context|track>", description: "set repeat, or cycle it with no argument"},
 	{name: "/devices", usage: "/devices", description: "show available devices in the list"},
-	{name: "/device", usage: "/device <name>", description: "select a device by name substring"},
+	{name: "/device", usage: "/device <name>", description: "move playback to a device by name"},
 	{name: "/play", usage: "/play <query|index>", description: "play from the last search results"},
 	{name: "/quit", usage: "/quit", description: "quit the TUI"},
 }
@@ -55,7 +59,7 @@ func (m model) hasExactCommand(raw string) bool {
 	return false
 }
 
-func (m model) runSlashCommand(raw string) tea.Cmd {
+func (m *model) runSlashCommand(raw string) tea.Cmd {
 	command, arg, hasSpace := parseSlashInput(raw)
 	if !hasSpace && !m.hasExactCommand(raw) && len(m.suggestions) > 0 {
 		m.acceptSuggestion()
@@ -68,7 +72,7 @@ func (m model) runSlashCommand(raw string) tea.Cmd {
 	case "like":
 		return toggleLikeCmd(m.service)
 	case "help":
-		return func() tea.Msg { return helpMsg{} }
+		return showHelpCmd
 	case "local":
 		action := strings.TrimSpace(arg)
 		switch action {
@@ -86,19 +90,37 @@ func (m model) runSlashCommand(raw string) tea.Cmd {
 			return func() tea.Msg { return actionMsg{text: "Usage: /local <start|stop|use|status|reset>", err: nil} }
 		}
 	case "next":
-		return func() tea.Msg {
-			return actionMsg{text: "Skipped to next item", err: m.service.Next(context.Background())}
-		}
+		return m.next()
 	case "prev":
-		return func() tea.Msg {
-			return actionMsg{text: "Returned to previous item", err: m.service.Prev(context.Background())}
-		}
+		return m.previous()
 	case "pause":
-		return func() tea.Msg { return actionMsg{text: "Paused playback", err: m.service.Pause(context.Background())} }
+		return m.setPlaying(false)
 	case "resume":
-		return func() tea.Msg {
-			return actionMsg{text: "Resumed playback", err: m.service.Resume(context.Background())}
+		return m.setPlaying(true)
+	case "volume":
+		percent, err := parseVolume(strings.TrimSpace(arg), m.playback.Volume)
+		if err != nil {
+			return func() tea.Msg { return actionMsg{err: err} }
 		}
+		return m.setVolume(percent)
+	case "seek":
+		position, err := parseSeek(strings.TrimSpace(arg), m.currentProgress())
+		if err != nil {
+			return func() tea.Msg { return actionMsg{err: err} }
+		}
+		return m.seekTo(position)
+	case "shuffle":
+		return m.setShuffle(!m.playback.Shuffle)
+	case "repeat":
+		mode := m.playback.Repeat.Next()
+		if value := strings.TrimSpace(arg); value != "" {
+			parsed, err := app.ParseRepeatMode(value)
+			if err != nil {
+				return func() tea.Msg { return actionMsg{err: err} }
+			}
+			mode = parsed
+		}
+		return m.setRepeat(mode)
 	case "devices":
 		return fetchDevicesCmd(m.service, true)
 	case "device":
@@ -246,6 +268,10 @@ func fetchPlaybackCmd(service app.PlayerService) tea.Cmd {
 		state, err := service.GetPlaybackState(context.Background())
 		return playbackMsg{state: state, err: err}
 	}
+}
+
+func fetchSettledPlaybackCmd(service app.PlayerService) tea.Cmd {
+	return tea.Tick(controlSettleDelay, func(time.Time) tea.Msg { return fetchPlaybackCmd(service)() })
 }
 
 func fetchTrackDetailsCmd(service app.PlayerService) tea.Cmd {

@@ -1,6 +1,11 @@
 package app
 
-import "time"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
 
 type User struct {
 	ID          string
@@ -73,6 +78,39 @@ type PlaybackState struct {
 	CurrentlyPlaying string
 	NextItemName     string
 	NextArtistName   string
+	Volume           int
+	HasVolume        bool
+	Shuffle          bool
+	Repeat           RepeatMode
+}
+
+type RepeatMode string
+
+const (
+	RepeatOff     RepeatMode = "off"
+	RepeatContext RepeatMode = "context"
+	RepeatTrack   RepeatMode = "track"
+)
+
+// Next returns the mode a repeat button would switch to.
+func (r RepeatMode) Next() RepeatMode {
+	switch r {
+	case RepeatContext:
+		return RepeatTrack
+	case RepeatTrack:
+		return RepeatOff
+	default:
+		return RepeatContext
+	}
+}
+
+func ParseRepeatMode(value string) (RepeatMode, error) {
+	switch mode := RepeatMode(value); mode {
+	case RepeatOff, RepeatContext, RepeatTrack:
+		return mode, nil
+	default:
+		return "", fmt.Errorf("repeat must be off, context, or track")
+	}
 }
 
 type TrackDetails struct {
@@ -100,4 +138,18 @@ type TrackDetails struct {
 	Key                    int
 	Mode                   int
 	TimeSignature          int
+}
+
+// ParsePosition reads a track position written as seconds or m:ss.
+func ParsePosition(value string) (time.Duration, error) {
+	minutes, seconds, hasMinutes := strings.Cut(value, ":")
+	if !hasMinutes {
+		minutes, seconds = "0", value
+	}
+	m, minutesErr := strconv.Atoi(minutes)
+	s, secondsErr := strconv.Atoi(seconds)
+	if minutesErr != nil || secondsErr != nil || m < 0 || s < 0 || (hasMinutes && s > 59) {
+		return 0, fmt.Errorf("position must look like 1:30 or 90")
+	}
+	return time.Duration(m)*time.Minute + time.Duration(s)*time.Second, nil
 }

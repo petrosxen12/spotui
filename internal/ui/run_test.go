@@ -9,6 +9,7 @@ import (
 )
 
 type shutdownOnlyService struct {
+	app.PlayerService
 	stopCalls int
 	stopErr   error
 	stopCtx   context.Context
