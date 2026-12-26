@@ -247,15 +247,14 @@ func (m model) playbackModes() []string {
 }
 
 // volumeDial draws the volume as a circle that fills up. It is only full at 100 and only
-// empty at 0; everything between shows the nearest quarter.
+// empty at 0. There is no half step: many terminal fonts, including the one built into
+// Ghostty, lack ◑, and a failed font lookup can blank the whole status row.
 func volumeDial(percent int) string {
 	switch {
 	case percent <= 0:
 		return "○"
-	case percent < 38:
+	case percent < 50:
 		return "◔"
-	case percent < 63:
-		return "◑"
 	case percent < 100:
 		return "◕"
 	default:

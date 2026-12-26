@@ -188,7 +188,7 @@ func TestParseControlArguments(t *testing.T) {
 }
 
 func TestVolumeDialFillsWithVolume(t *testing.T) {
-	for volume, want := range map[int]string{0: "○", 5: "◔", 25: "◔", 50: "◑", 75: "◕", 95: "◕", 100: "●"} {
+	for volume, want := range map[int]string{0: "○", 5: "◔", 45: "◔", 50: "◕", 95: "◕", 100: "●"} {
 		if got := volumeDial(volume); got != want {
 			t.Errorf("volumeDial(%d) = %s, want %s", volume, got, want)
 		}
