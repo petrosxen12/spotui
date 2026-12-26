@@ -112,14 +112,12 @@ func (m *Manager) Stop(ctx context.Context) error {
 
 func (m *Manager) Reset(ctx context.Context) error {
 	state, _, err := m.loadRuntimeState()
-	if err != nil {
-		return err
-	}
-	if state == nil || state.PID == 0 {
+	if err != nil || state == nil || state.PID == 0 {
+		// Unreadable metadata cannot identify a process; reset is the way out of that.
 		return m.cleanupStaleRuntimeState()
 	}
 
-	alive, err := processAlive(state.PID)
+	alive, matches, err := m.inspectProcess(*state)
 	if err != nil {
 		return err
 	}
@@ -127,20 +125,8 @@ func (m *Manager) Reset(ctx context.Context) error {
 		return m.cleanupStaleRuntimeState()
 	}
 
-	matches, err := matchesManagedCommand(state.PID, *state)
-	if err != nil {
-		return err
-	}
 	if matches {
 		return m.Stop(ctx)
-	}
-
-	isSpotifyd, err := processLooksLikeSpotifyd(state.PID, state.BinaryPath)
-	if err != nil {
-		return err
-	}
-	if !isSpotifyd {
-		return errors.New("refusing to reset runtime metadata that points to a non-spotifyd live process")
 	}
 
 	if err := terminateProcess(ctx, state.PID); err != nil {

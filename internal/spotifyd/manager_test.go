@@ -2,6 +2,7 @@ package spotifyd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,4 +211,55 @@ done
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 	return path
+}
+
+func TestRecycledPIDDoesNotBlockLocalPlayer(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	other := exec.Command("sleep", "30")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Process.Kill(); _ = other.Wait() })
+
+	manager, err := NewManager(config.LocalPlayerConfig{SpotifydPath: writeFakeSpotifyd(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recycled := State{PID: other.Process.Pid, BinaryPath: "/usr/bin/spotifyd", ConfigPath: manager.Files().ConfigPath}
+
+	for name, operation := range map[string]func() error{
+		"stop":  func() error { return manager.Stop(context.Background()) },
+		"reset": func() error { return manager.Reset(context.Background()) },
+		"start": func() error {
+			_, err := manager.Start(context.Background())
+			return errors.Join(err, manager.Stop(context.Background()))
+		},
+	} {
+		if err := manager.writeRuntimeState(recycled); err != nil {
+			t.Fatal(err)
+		}
+		if err := operation(); err != nil {
+			t.Errorf("%s with recycled pid: %v", name, err)
+		}
+		if alive, _ := processAlive(other.Process.Pid); !alive {
+			t.Fatalf("%s killed an unrelated process", name)
+		}
+	}
+}
+
+func TestResetRecoversFromUnreadableMetadata(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	manager, err := NewManager(config.LocalPlayerConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.WriteSecureFile(manager.Files().StatePath, []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Reset(context.Background()); err != nil {
+		t.Fatalf("Reset() error = %v", err)
+	}
+	if _, err := manager.Status(context.Background()); err != nil {
+		t.Fatalf("Status() after reset error = %v", err)
+	}
 }

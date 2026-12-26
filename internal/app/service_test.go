@@ -422,24 +422,18 @@ func TestToggleLikeUpdatesCurrentTrackSavedState(t *testing.T) {
 							"uri":  "spotify:track:track-1",
 						},
 					})
-				case "/v1/me/tracks/contains":
-					if got := r.URL.Query().Get("ids"); got != "track-1" {
-						t.Fatalf("contains ids = %q, want track-1", got)
+				case "/v1/me/library/contains":
+					if got := r.URL.Query().Get("uris"); got != "spotify:track:track-1" {
+						t.Fatalf("contains uris = %q, want spotify:track:track-1", got)
 					}
 					writeJSON(t, w, []bool{tt.initiallySaved})
-				case "/v1/me/tracks":
+				case "/v1/me/library":
 					mutationCalls++
 					if r.Method != tt.wantMethod {
 						t.Fatalf("mutation method = %q, want %q", r.Method, tt.wantMethod)
 					}
-					var body struct {
-						IDs []string `json:"ids"`
-					}
-					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-						t.Fatalf("decode mutation body: %v", err)
-					}
-					if len(body.IDs) != 1 || body.IDs[0] != "track-1" {
-						t.Fatalf("mutation ids = %#v, want [track-1]", body.IDs)
+					if got := r.URL.Query().Get("uris"); got != "spotify:track:track-1" {
+						t.Fatalf("mutation uris = %q, want spotify:track:track-1", got)
 					}
 					w.WriteHeader(http.StatusOK)
 				default:
@@ -498,6 +492,82 @@ func TestToggleLikeRejectsNonTrackCurrentItem(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not a track") {
 		t.Fatalf("ToggleLike() error = %v, want non-track error", err)
 	}
+}
+
+func TestPollingPersistsDeviceOnceAndKeepsExternalConfigChanges(t *testing.T) {
+	service := newPollingTestService(t)
+	if _, err := service.GetPlaybackState(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	path, err := config.ConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.GetPlaybackState(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) {
+		t.Fatal("an unchanged device rewrote config.json")
+	}
+
+	external, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	external.PreferredDeviceID = "chosen-from-cli"
+	if err := config.Save(external); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Search(context.Background(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.PreferredDeviceID != "chosen-from-cli" || saved.LastSearch.Query != "x" {
+		t.Fatalf("saved config = %+v, want both changes kept", saved)
+	}
+}
+
+func TestPollingAndSearchingConcurrentlyIsSafe(t *testing.T) {
+	service := newPollingTestService(t)
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, _ = service.GetPlaybackState(context.Background())
+		}()
+		go func() {
+			defer wg.Done()
+			_, _ = service.Search(context.Background(), "x")
+		}()
+	}
+	wg.Wait()
+}
+
+func newPollingTestService(t *testing.T) *Service {
+	t.Helper()
+	cfg := testConfig(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/me/player" {
+			writeJSON(t, w, map[string]any{"device": map[string]any{"id": "device-1", "name": "Desk"}, "is_playing": true})
+			return
+		}
+		writeJSON(t, w, map[string]any{})
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(rewriteSpotifyAPI(t, server.URL))
+	return &Service{cfg: cfg, client: spotifyapi.NewClient(cfg, staticTokenSource{}), local: stubLocalPlayerManager{}}
 }
 
 type staticTokenSource struct{}

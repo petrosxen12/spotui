@@ -87,7 +87,7 @@ func (c *Client) SaveTrack(ctx context.Context, trackID string) error {
 	if trackID == "" {
 		return errors.New("track ID is required")
 	}
-	return c.do(ctx, http.MethodPut, "/me/tracks", nil, map[string][]string{"ids": {trackID}}, nil)
+	return c.do(ctx, http.MethodPut, "/me/library", trackURIQuery(trackID), nil, nil)
 }
 
 func (c *Client) RemoveSavedTrack(ctx context.Context, trackID string) error {
@@ -95,7 +95,7 @@ func (c *Client) RemoveSavedTrack(ctx context.Context, trackID string) error {
 	if trackID == "" {
 		return errors.New("track ID is required")
 	}
-	return c.do(ctx, http.MethodDelete, "/me/tracks", nil, map[string][]string{"ids": {trackID}}, nil)
+	return c.do(ctx, http.MethodDelete, "/me/library", trackURIQuery(trackID), nil, nil)
 }
 
 func (c *Client) IsTrackSaved(ctx context.Context, trackID string) (bool, error) {
@@ -105,11 +105,15 @@ func (c *Client) IsTrackSaved(ctx context.Context, trackID string) (bool, error)
 	}
 
 	var saved []bool
-	if err := c.do(ctx, http.MethodGet, "/me/tracks/contains", url.Values{"ids": {trackID}}, nil, &saved); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/me/library/contains", trackURIQuery(trackID), nil, &saved); err != nil {
 		return false, err
 	}
 	if len(saved) != 1 {
 		return false, errors.New("Spotify returned an invalid saved-track response")
 	}
 	return saved[0], nil
+}
+
+func trackURIQuery(trackID string) url.Values {
+	return url.Values{"uris": {"spotify:track:" + trackID}}
 }

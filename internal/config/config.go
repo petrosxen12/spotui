@@ -51,7 +51,9 @@ type LocalPlayerConfig struct {
 	AudioDevice   string `json:"audio_device"`
 	Bitrate       int    `json:"bitrate"`
 	InitialVolume int    `json:"initial_volume"`
-	SpotifydPath  string `json:"spotifyd_path"`
+	// CacheLimitMB caps spotifyd's audio cache; 0 removes the limit.
+	CacheLimitMB int    `json:"cache_limit_mb"`
+	SpotifydPath string `json:"spotifyd_path"`
 	// UseMPRIS controls spotifyd's MPRIS (D-Bus media control) integration. It defaults
 	// to true for normal desktop use; disable it on systems with no D-Bus session bus
 	// (minimal servers, containers), where spotifyd would otherwise fail to start.
@@ -65,7 +67,8 @@ func (cfg *LocalPlayerConfig) UnmarshalJSON(data []byte) error {
 		Backend       string `json:"backend"`
 		AudioDevice   string `json:"audio_device"`
 		Bitrate       int    `json:"bitrate"`
-		InitialVolume int    `json:"initial_volume"`
+		InitialVolume *int   `json:"initial_volume"`
+		CacheLimitMB  *int   `json:"cache_limit_mb"`
 		SpotifydPath  string `json:"spotifyd_path"`
 		UseMPRIS      *bool  `json:"use_mpris"`
 	}
@@ -88,7 +91,12 @@ func (cfg *LocalPlayerConfig) UnmarshalJSON(data []byte) error {
 	}
 	cfg.AudioDevice = raw.AudioDevice
 	cfg.Bitrate = raw.Bitrate
-	cfg.InitialVolume = raw.InitialVolume
+	if raw.InitialVolume != nil {
+		cfg.InitialVolume = *raw.InitialVolume
+	}
+	if raw.CacheLimitMB != nil {
+		cfg.CacheLimitMB = *raw.CacheLimitMB
+	}
 	cfg.SpotifydPath = raw.SpotifydPath
 	if raw.UseMPRIS != nil {
 		cfg.UseMPRIS = *raw.UseMPRIS
@@ -104,6 +112,7 @@ func DefaultLocalPlayerConfig() LocalPlayerConfig {
 		Backend:       "portaudio",
 		Bitrate:       320,
 		InitialVolume: 100,
+		CacheLimitMB:  1024,
 		UseMPRIS:      true,
 	}
 }
@@ -123,6 +132,9 @@ func (cfg *LocalPlayerConfig) ApplyDefaults() {
 	}
 	if cfg.InitialVolume < 0 || cfg.InitialVolume > 100 {
 		cfg.InitialVolume = defaults.InitialVolume
+	}
+	if cfg.CacheLimitMB < 0 {
+		cfg.CacheLimitMB = defaults.CacheLimitMB
 	}
 }
 

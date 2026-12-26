@@ -61,12 +61,15 @@ type Service struct {
 	manager *auth.Manager
 	local   localPlayerManager
 
+	// saveMu serializes config.json read-modify-write cycles; mu guards cfg and the caches.
+	saveMu            sync.Mutex
 	mu                sync.RWMutex
 	lastSearch        Results
 	lastSearchLoaded  bool
 	playlistCache     []Playlist
 	playlistCacheTime time.Time
 	queueCache        queueCache
+	queueRetryAt      time.Time
 }
 
 type queueCache struct {
@@ -129,13 +132,13 @@ func (s *Service) Search(ctx context.Context, query string) (Results, error) {
 	s.lastSearchLoaded = true
 	s.mu.Unlock()
 
-	s.cfg.LastSearch = config.LastSearch{
+	lastSearch := config.LastSearch{
 		Query:      query,
 		Tracks:     searchItemsToConfig(mapped.Tracks),
 		Playlists:  searchItemsToConfig(mapped.Playlists),
 		SearchedAt: time.Now().UTC(),
 	}
-	if err := config.Save(s.cfg); err != nil {
+	if err := s.updateConfig(func(cfg *config.Config) { cfg.LastSearch = lastSearch }); err != nil {
 		return Results{}, err
 	}
 
@@ -250,9 +253,11 @@ func (s *Service) GetPlaybackState(ctx context.Context) (PlaybackState, error) {
 	if nextItemName, nextArtistName, ok := s.getCachedQueue(playback.ItemURI, playback.Device.ID); ok {
 		playback.NextItemName = nextItemName
 		playback.NextArtistName = nextArtistName
-	} else {
+	} else if s.queueFetchAllowed() {
 		queue, err := s.client.GetQueue(ctx)
-		if err == nil {
+		if err != nil {
+			s.deferQueueFetch(err)
+		} else {
 			if len(queue.Queue) > 0 {
 				playback.NextItemName = queue.Queue[0].Name
 				playback.NextArtistName = strings.Join(artistNames(queue.Queue[0].Artists), ", ")
@@ -261,7 +266,7 @@ func (s *Service) GetPlaybackState(ctx context.Context) (PlaybackState, error) {
 		}
 	}
 	if playback.Device.ID != "" {
-		s.rememberLastDevice(playback.Device, false)
+		s.observeDevice(playback.Device)
 	}
 
 	return playback, nil
@@ -294,11 +299,10 @@ func (s *Service) GetCurrentTrackDetails(ctx context.Context) (TrackDetails, err
 
 	features, err := s.client.GetAudioFeatures(ctx, trackID)
 	if err != nil {
-		if spoterr.KindOf(err) == spoterr.KindForbidden {
-			details.AudioFeaturesNote = "Audio features unavailable for this Spotify app."
-			return details, nil
-		}
-		return TrackDetails{}, err
+		// Audio features are a bonus that Spotify restricts for most apps; never let
+		// them hide the details already in hand.
+		details.AudioFeaturesNote = "Audio features unavailable for this Spotify app."
+		return details, nil
 	}
 
 	details.AudioFeaturesAvailable = true
@@ -414,10 +418,7 @@ func (s *Service) SetDeviceByID(ctx context.Context, id string) error {
 
 	for _, device := range devices {
 		if device.ID == id {
-			s.cfg.PreferredDeviceID = id
-			s.invalidateQueueCache()
-			s.rememberLastDevice(device, true)
-			return nil
+			return s.selectDevice(device)
 		}
 	}
 
@@ -435,10 +436,7 @@ func (s *Service) SetDeviceByName(ctx context.Context, substring string) (Device
 		return Device{}, err
 	}
 
-	s.cfg.PreferredDeviceID = match.ID
-	s.invalidateQueueCache()
-	s.rememberLastDevice(match, true)
-	return match, nil
+	return match, s.selectDevice(match)
 }
 
 func (s *Service) LocalPlayerStatus(ctx context.Context) (LocalPlayerStatus, error) {
@@ -478,10 +476,7 @@ func (s *Service) StartLocalPlayer(ctx context.Context) error {
 		return err
 	}
 
-	s.cfg.PreferredDeviceID = device.ID
-	s.invalidateQueueCache()
-	s.rememberLastDevice(device, true)
-	return nil
+	return s.selectDevice(device)
 }
 
 func (s *Service) StopLocalPlayer(ctx context.Context) error {
@@ -494,14 +489,11 @@ func (s *Service) UseLocalPlayer(ctx context.Context) error {
 		return err
 	}
 	if status.Device.ID != "" {
-		s.cfg.PreferredDeviceID = status.Device.ID
-		s.invalidateQueueCache()
-		s.rememberLastDevice(Device{
+		return s.selectDevice(Device{
 			ID:   status.Device.ID,
 			Name: status.Device.Name,
 			Type: "Computer",
-		}, true)
-		return nil
+		})
 	}
 	return s.StartLocalPlayer(ctx)
 }
@@ -510,12 +502,14 @@ func (s *Service) ResetLocalPlayer(ctx context.Context) error {
 	if err := s.local.Reset(ctx); err != nil {
 		return err
 	}
-	s.cfg.PreferredDeviceID = ""
 	s.invalidateQueueCache()
-	if strings.EqualFold(s.cfg.LastUsedDevice.Name, s.cfg.LocalPlayer.DeviceName) {
-		s.cfg.LastUsedDevice = config.LastDevice{}
-	}
-	return config.Save(s.cfg)
+	localName := s.cfg.LocalPlayer.DeviceName
+	return s.updateConfig(func(cfg *config.Config) {
+		cfg.PreferredDeviceID = ""
+		if strings.EqualFold(cfg.LastUsedDevice.Name, localName) {
+			cfg.LastUsedDevice = config.LastDevice{}
+		}
+	})
 }
 
 func (s *Service) resolvePlaybackDevice(ctx context.Context) (string, error) {
@@ -526,14 +520,15 @@ func (s *Service) resolvePlaybackDevice(ctx context.Context) (string, error) {
 	if len(devices) == 0 {
 		return "", s.noDeviceError(ctx)
 	}
-	if device, ok := findDeviceByID(devices, s.cfg.PreferredDeviceID); ok {
+	preferredID, lastUsed := s.devicePreferences()
+	if device, ok := findDeviceByID(devices, preferredID); ok {
 		return device.ID, nil
 	}
-	if device, ok := findDeviceByID(devices, s.cfg.LastUsedDevice.ID); ok {
+	if device, ok := findDeviceByID(devices, lastUsed.ID); ok {
 		return device.ID, nil
 	}
-	if s.cfg.LastUsedDevice.Name != "" {
-		if device, err := bestDeviceMatch(devices, s.cfg.LastUsedDevice.Name); err == nil {
+	if lastUsed.Name != "" {
+		if device, err := bestDeviceMatch(devices, lastUsed.Name); err == nil {
 			return device.ID, nil
 		}
 	}
@@ -551,6 +546,9 @@ func (s *Service) resolveTrackRef(ref string) (string, error) {
 		if idx <= 0 || idx > len(results.Tracks) {
 			return "", fmt.Errorf("track index %d is out of range for the last search", idx)
 		}
+		if results.Tracks[idx-1].URI == "" {
+			return "", fmt.Errorf("track %d is not available; run the search again", idx)
+		}
 		return results.Tracks[idx-1].URI, nil
 	}
 	return normalizePlayableRef(ref, "track"), nil
@@ -561,6 +559,9 @@ func (s *Service) resolvePlaylistRef(ref string) (string, error) {
 		results := s.lastSearchResults()
 		if idx <= 0 || idx > len(results.Playlists) {
 			return "", fmt.Errorf("playlist index %d is out of range for the last search", idx)
+		}
+		if results.Playlists[idx-1].URI == "" {
+			return "", fmt.Errorf("playlist %d is not available; run the search again", idx)
 		}
 		return results.Playlists[idx-1].URI, nil
 	}
@@ -671,18 +672,68 @@ func firstImageURL(images []spotifyapi.Image) string {
 	return ""
 }
 
-func (s *Service) rememberLastDevice(device Device, selected bool) {
-	if device.ID == "" {
+// updateConfig applies mutate to the in-memory config and to a fresh copy of the file on
+// disk, so a long-running TUI never reverts changes made by the CLI or by hand.
+func (s *Service) updateConfig(mutate func(*config.Config)) error {
+	s.mu.Lock()
+	mutate(s.cfg)
+	s.mu.Unlock()
+
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	onDisk, err := config.Load()
+	if err != nil {
+		return err
+	}
+	mutate(onDisk)
+	return config.Save(onDisk)
+}
+
+func (s *Service) devicePreferences() (preferredID string, lastUsed config.LastDevice) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.PreferredDeviceID, s.cfg.LastUsedDevice
+}
+
+func (s *Service) selectDevice(device Device) error {
+	s.invalidateQueueCache()
+	return s.updateConfig(func(cfg *config.Config) {
+		cfg.PreferredDeviceID = device.ID
+		cfg.LastUsedDevice = lastDevice(device, true)
+	})
+}
+
+// observeDevice records the device seen while polling. It runs every couple of seconds,
+// so it only touches the disk when the device actually changes.
+func (s *Service) observeDevice(device Device) {
+	_, last := s.devicePreferences()
+	if last.ID == device.ID && last.Name == device.Name && last.Type == device.Type {
 		return
 	}
-	s.cfg.LastUsedDevice = config.LastDevice{
+	_ = s.updateConfig(func(cfg *config.Config) { cfg.LastUsedDevice = lastDevice(device, false) })
+}
+
+func lastDevice(device Device, selected bool) config.LastDevice {
+	return config.LastDevice{
 		ID:       device.ID,
 		Name:     device.Name,
 		Type:     device.Type,
 		SeenAt:   time.Now().UTC(),
 		Selected: selected,
 	}
-	_ = config.Save(s.cfg)
+}
+
+func (s *Service) queueFetchAllowed() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return !time.Now().Before(s.queueRetryAt)
+}
+
+// deferQueueFetch keeps a failing queue endpoint from being retried on every poll.
+func (s *Service) deferQueueFetch(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.queueRetryAt = time.Now().Add(max(30*time.Second, spoterr.RetryAfter(err)))
 }
 
 func (s *Service) getCachedQueue(trackURI string, deviceID string) (string, string, bool) {
@@ -733,7 +784,8 @@ func (s *Service) waitForLocalPlayerDevice(ctx context.Context) (Device, error) 
 				if device, ok := findDeviceByName(status.DeviceName, devices); ok {
 					return device, nil
 				}
-				if device, ok := findDeviceByID(devices, s.cfg.PreferredDeviceID); ok && strings.EqualFold(device.Name, status.DeviceName) {
+				preferredID, _ := s.devicePreferences()
+				if device, ok := findDeviceByID(devices, preferredID); ok && strings.EqualFold(device.Name, status.DeviceName) {
 					return device, nil
 				}
 			}

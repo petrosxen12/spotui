@@ -17,6 +17,7 @@ func TestGenerateConfigIncludesManagedFields(t *testing.T) {
 		AudioDevice:   "hw:0,0",
 		Bitrate:       160,
 		InitialVolume: 75,
+		CacheLimitMB:  2,
 	})
 	if err != nil {
 		t.Fatalf("NewManager() error = %v", err)
@@ -35,6 +36,7 @@ func TestGenerateConfigIncludesManagedFields(t *testing.T) {
 		`device = "hw:0,0"`,
 		"bitrate = 160",
 		"initial_volume = 75",
+		"max_cache_size = 2097152",
 		`cache_path = "`,
 	} {
 		if !strings.Contains(text, want) {

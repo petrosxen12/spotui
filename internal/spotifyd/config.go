@@ -35,6 +35,9 @@ func (m *Manager) GenerateConfig() ([]byte, error) {
 		"cache_path = " + strconv.Quote(m.files.CacheDir),
 		"use_mpris = " + strconv.FormatBool(m.cfg.UseMPRIS),
 	}
+	if m.cfg.CacheLimitMB > 0 {
+		lines = append(lines, "max_cache_size = "+strconv.FormatInt(int64(m.cfg.CacheLimitMB)<<20, 10))
+	}
 	if strings.TrimSpace(m.cfg.AudioDevice) != "" {
 		lines = append(lines, "device = "+strconv.Quote(strings.TrimSpace(m.cfg.AudioDevice)))
 	}
