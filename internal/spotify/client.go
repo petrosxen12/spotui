@@ -119,6 +119,9 @@ func classifyError(path string, status int, header http.Header, body []byte) err
 		if strings.Contains(strings.ToLower(message), "scope") {
 			return spoterr.New(spoterr.KindForbidden, "spotui needs more Spotify permissions for this; run `spotui login` again")
 		}
+		if strings.Contains(strings.ToLower(message), "restriction violated") {
+			return spoterr.New(spoterr.KindRestricted, "the player refused that; it may not be possible right now, such as going back when there is no previous track")
+		}
 		return spoterr.New(spoterr.KindForbidden, fmt.Sprintf("Spotify denied the request: %s", message))
 	case http.StatusNotFound:
 		if !strings.HasPrefix(path, "/me/player") {

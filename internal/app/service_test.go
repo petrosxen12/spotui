@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -650,6 +651,40 @@ func TestMapItemsDropsUnavailableItems(t *testing.T) {
 	items := mapItems([]spotifyapi.Album{{}, {Name: "Discovery", URI: "spotify:album:1", ReleaseDate: "2001-03-12", Artists: []spotifyapi.Artist{{Name: "Daft Punk"}}}}, albumItem)
 	if len(items) != 1 || items[0].Subtitle != "Daft Punk · 2001" {
 		t.Fatalf("items = %+v", items)
+	}
+}
+
+// spotifyd rejects plain track lists, so the track is played from within its album.
+func TestPlayFallsBackToAlbumWhenPlayerRejectsTrackList(t *testing.T) {
+	cfg := testConfig(t)
+	var plays []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/devices"):
+			_, _ = io.WriteString(w, `{"devices":[{"id":"d","name":"spotui","is_active":true}]}`)
+		case strings.HasSuffix(r.URL.Path, "/tracks/t1"):
+			_, _ = io.WriteString(w, `{"uri":"spotify:track:t1","album":{"uri":"spotify:album:a1"}}`)
+		default:
+			body, _ := io.ReadAll(r.Body)
+			plays = append(plays, string(body))
+			if strings.Contains(string(body), "uris") {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, `{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}`)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer server.Close()
+	defer rewriteSpotifyAPI(t, server.URL)()
+	service := &Service{cfg: cfg, client: spotifyapi.NewClient(cfg, staticTokenSource{}), local: stubLocalPlayerManager{}}
+
+	if err := service.PlayTrack(context.Background(), "t1"); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"context_uri":"spotify:album:a1","offset":{"uri":"spotify:track:t1"}}`
+	if len(plays) != 2 || plays[1] != want {
+		t.Fatalf("plays = %v, want the second to be %s", plays, want)
 	}
 }
 

@@ -161,6 +161,8 @@ export SPOTUI_REDIRECT_URI=http://127.0.0.1:8888/callback
 
 **"Needs more Spotify permissions"** — a newer version added features your login does not cover. Run `spotui login`.
 
+**Playing one track continues with its album** — current `spotifyd` versions cannot play a plain list of tracks, so on the local player, tracks from search, Liked Songs, and recently played start inside their album. Playlists and albums are unaffected.
+
 **A playlist will not open** — Spotify does not let apps list its own editorial playlists. They still play with `Enter`.
 
 **Premium required** — playback control requires Spotify Premium.

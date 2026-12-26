@@ -20,6 +20,9 @@ type Track struct {
 	Name    string   `json:"name"`
 	URI     string   `json:"uri"`
 	Artists []Artist `json:"artists"`
+	Album   struct {
+		URI string `json:"uri"`
+	} `json:"album"`
 }
 
 type Album struct {
@@ -86,6 +89,14 @@ func trackPage(page Page[trackEntry], err error) (Page[Track], error) {
 		tracks = append(tracks, track)
 	}
 	return Page[Track]{Items: tracks, NextOffset: page.NextOffset}, err
+}
+
+func (c *Client) Track(ctx context.Context, id string) (*Track, error) {
+	var track Track
+	if err := c.do(ctx, http.MethodGet, "/tracks/"+url.PathEscape(id), nil, nil, &track); err != nil {
+		return nil, err
+	}
+	return &track, nil
 }
 
 func (c *Client) SavedTracks(ctx context.Context, offset int) (Page[Track], error) {

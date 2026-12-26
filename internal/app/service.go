@@ -185,13 +185,29 @@ func (s *Service) Play(ctx context.Context, request PlayRequest) error {
 	if request.ContextURI != "" {
 		err = s.client.PlayContext(ctx, deviceID, request.ContextURI, request.TrackURI)
 	} else {
-		err = s.client.PlayTracks(ctx, deviceID, request.TrackURIs)
+		err = s.playTracks(ctx, deviceID, request.TrackURIs)
 	}
 	if err != nil {
 		return err
 	}
 	s.invalidateQueueCache()
 	return nil
+}
+
+// playTracks plays a plain list of tracks. Players built on librespot, including spotifyd
+// 0.4.2, reject those (https://github.com/librespot-org/librespot/pull/1870), so when that
+// happens the first track is played from within its album instead.
+func (s *Service) playTracks(ctx context.Context, deviceID string, uris []string) error {
+	err := s.client.PlayTracks(ctx, deviceID, uris)
+	id, isTrack := strings.CutPrefix(uris[0], "spotify:track:")
+	if spoterr.KindOf(err) != spoterr.KindRestricted || !isTrack {
+		return err
+	}
+	track, lookupErr := s.client.Track(ctx, id)
+	if lookupErr != nil || track.Album.URI == "" {
+		return err
+	}
+	return s.client.PlayContext(ctx, deviceID, track.Album.URI, uris[0])
 }
 
 func (s *Service) AddToQueue(ctx context.Context, ref string) error {
