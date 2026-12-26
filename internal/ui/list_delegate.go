@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/petrosxen/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/app"
 )
 
 type resultDelegate struct {

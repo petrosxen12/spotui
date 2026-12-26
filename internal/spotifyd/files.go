@@ -1,6 +1,6 @@
 package spotifyd
 
-import "github.com/petrosxen/spotui/internal/config"
+import "github.com/petrosxen12/spotui/internal/config"
 
 func runtimeFiles() (RuntimeFiles, error) {
 	configPath, err := config.SpotifydConfigPath()

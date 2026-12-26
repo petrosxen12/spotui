@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/petrosxen/spotui/internal/app"
-	"github.com/petrosxen/spotui/internal/spoterr"
+	"github.com/petrosxen12/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/spoterr"
 )
 
 type layoutMetrics struct {

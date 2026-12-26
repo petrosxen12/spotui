@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/petrosxen/spotui/internal/config"
+	"github.com/petrosxen12/spotui/internal/config"
 )
 
 func (m *Manager) ResolveBinary() (string, error) {

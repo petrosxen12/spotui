@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/petrosxen/spotui/internal/ui"
+	"github.com/petrosxen12/spotui/internal/ui"
 )
 
 func main() {

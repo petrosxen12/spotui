@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/petrosxen/spotui/internal/spoterr"
+	"github.com/petrosxen12/spotui/internal/spoterr"
 )
 
 func TestBuildAuthURLIncludesLibraryScopes(t *testing.T) {

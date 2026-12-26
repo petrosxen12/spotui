@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/petrosxen/spotui/internal/config"
+	"github.com/petrosxen12/spotui/internal/config"
 )
 
 func TestGenerateConfigIncludesManagedFields(t *testing.T) {

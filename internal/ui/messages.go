@@ -3,7 +3,7 @@ package ui
 import (
 	"time"
 
-	"github.com/petrosxen/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/app"
 )
 
 type connectionMsg struct {

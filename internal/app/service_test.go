@@ -11,9 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/petrosxen/spotui/internal/config"
-	spotifyapi "github.com/petrosxen/spotui/internal/spotify"
-	"github.com/petrosxen/spotui/internal/spotifyd"
+	"github.com/petrosxen12/spotui/internal/config"
+	spotifyapi "github.com/petrosxen12/spotui/internal/spotify"
+	"github.com/petrosxen12/spotui/internal/spotifyd"
 )
 
 func TestBestDeviceMatchPrefersFuzzyFallback(t *testing.T) {

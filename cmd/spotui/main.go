@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petrosxen/spotui/internal/app"
-	"github.com/petrosxen/spotui/internal/auth"
-	"github.com/petrosxen/spotui/internal/config"
-	"github.com/petrosxen/spotui/internal/ui"
+	"github.com/petrosxen12/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/auth"
+	"github.com/petrosxen12/spotui/internal/config"
+	"github.com/petrosxen12/spotui/internal/ui"
 	"github.com/spf13/cobra"
 )
 

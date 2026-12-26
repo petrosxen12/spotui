@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/petrosxen/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/app"
 )
 
 type reflectedLocalPlayerService struct{}

@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/petrosxen/spotui/internal/auth"
-	"github.com/petrosxen/spotui/internal/config"
-	"github.com/petrosxen/spotui/internal/spoterr"
-	spotifyapi "github.com/petrosxen/spotui/internal/spotify"
-	"github.com/petrosxen/spotui/internal/spotifyd"
+	"github.com/petrosxen12/spotui/internal/auth"
+	"github.com/petrosxen12/spotui/internal/config"
+	"github.com/petrosxen12/spotui/internal/spoterr"
+	spotifyapi "github.com/petrosxen12/spotui/internal/spotify"
+	"github.com/petrosxen12/spotui/internal/spotifyd"
 	"github.com/sahilm/fuzzy"
 )
 

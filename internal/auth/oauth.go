@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petrosxen/spotui/internal/config"
-	"github.com/petrosxen/spotui/internal/spoterr"
+	"github.com/petrosxen12/spotui/internal/config"
+	"github.com/petrosxen12/spotui/internal/spoterr"
 )
 
 const (

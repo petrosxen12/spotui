@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/petrosxen/spotui/internal/config"
+	"github.com/petrosxen12/spotui/internal/config"
 )
 
 type Manager struct {

@@ -50,7 +50,11 @@ func (c *Client) Search(ctx context.Context, query string) (*SearchResults, erro
 	}
 
 	results := &SearchResults{}
+	// Spotify returns null in place of items it cannot serve; they decode as empty values.
 	for _, item := range response.Tracks.Items {
+		if item.URI == "" {
+			continue
+		}
 		artistNames := make([]string, 0, len(item.Artists))
 		for _, artist := range item.Artists {
 			if artist.Name != "" {
@@ -65,6 +69,9 @@ func (c *Client) Search(ctx context.Context, query string) (*SearchResults, erro
 		})
 	}
 	for _, item := range response.Playlists.Items {
+		if item.URI == "" {
+			continue
+		}
 		results.Playlists = append(results.Playlists, SearchItem{
 			ID:       item.ID,
 			Name:     item.Name,

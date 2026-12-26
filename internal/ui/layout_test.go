@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/list"
-	"github.com/petrosxen/spotui/internal/app"
-	"github.com/petrosxen/spotui/internal/spoterr"
+	"github.com/petrosxen12/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/spoterr"
 )
 
 func TestClassifyHeightMode(t *testing.T) {
