@@ -61,9 +61,8 @@ func (d resultDelegate) Render(w io.Writer, m list.Model, index int, item list.I
 	case deviceItem:
 		titleText = entry.title
 		descText = entry.description
-		metaText = "DEVICE"
 		if entry.active {
-			metaText = "● DEVICE"
+			metaText = "● ACTIVE"
 		}
 	case infoItem:
 		titleText = entry.title
@@ -112,13 +111,12 @@ func (d resultDelegate) renderPrimaryLine(titleText string, metaText string, sel
 	}
 
 	if !d.wideLayout || d.contentWidth() < 36 {
-		titleWidth := maxInt(1, d.contentWidth()-lipgloss.Width(metaText)-1)
-		left := lipgloss.JoinHorizontal(
-			lipgloss.Left,
-			metaStyleToUse.Render(metaText),
-			" ",
-			titleStyleToUse.Render(truncateText(titleText, titleWidth)),
-		)
+		badge := ""
+		if metaText != "" {
+			badge = metaStyleToUse.Render(metaText) + " "
+		}
+		titleWidth := maxInt(1, d.contentWidth()-lipgloss.Width(badge))
+		left := badge + titleStyleToUse.Render(truncateText(titleText, titleWidth))
 		return prefixStyle.Render(prefix) + lipgloss.NewStyle().MaxWidth(maxInt(1, d.contentWidth())).Render(left)
 	}
 
@@ -307,13 +305,9 @@ func visibleResultTitle(name string) (string, bool) {
 func itemsFromDevices(devices []app.Device) []list.Item {
 	items := make([]list.Item, 0, len(devices))
 	for _, device := range devices {
-		state := device.Type
-		if device.IsActive {
-			state += " • active"
-		}
 		items = append(items, deviceItem{
 			title:       device.Name,
-			description: state,
+			description: device.Type,
 			id:          device.ID,
 			active:      device.IsActive,
 		})

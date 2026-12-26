@@ -7,13 +7,13 @@
  Devices                                                                                                    
  3 devices  ·  •••••··· 66%                                                                                 
                                                                                                             
-   MacBook Pro                                                                                     ● DEVICE 
-   Computer • active                                                                                        
+   MacBook Pro                                                                                     ● ACTIVE 
+   Computer                                                                                                 
                                                                                                             
- · Kitchen HomePod                                                                                   DEVICE 
+ · Kitchen HomePod                                                                                          
    Speaker                                                                                                  
                                                                                                             
-   AirPods Pro                                                                                       DEVICE 
+   AirPods Pro                                                                                              
    Headphones                                                                                               
                                                                                                             
                                                                                                             

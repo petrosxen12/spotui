@@ -188,19 +188,17 @@ func qaScenarioSpecs() []qaScenarioSpec {
 				m := baseQAModel()
 				m.inputFocused = true
 				m.input.SetValue("/local use")
-				m.lastAction = "Started local player. Current state: starting"
+				m.lastAction = "Started local player. Current state: starting · device spotui-speaker"
 				m.localPlayer = localPlayerStatus{
 					supported:       true,
 					binaryAvailable: true,
 					process:         "starting",
 					device:          "spotui-speaker",
-					message:         "waiting for Spotify Connect",
 				}
 				m.playback = app.PlaybackState{
 					IsPlaying: false,
 					ItemName:  "Nothing playing",
 				}
-				m.bannerText = "Waiting for spotifyd to register as a Spotify device."
 				return m
 			},
 		},
@@ -216,12 +214,7 @@ func qaScenarioSpecs() []qaScenarioSpec {
 				m.inputFocused = true
 				m.input.SetValue("/local ")
 				m.suggestionsOpen = true
-				m.suggestions = []suggestion{
-					{value: "/local start", insertValue: "/local start", description: "start the lightweight local player"},
-					{value: "/local use", insertValue: "/local use", description: "start and select the local player"},
-					{value: "/local status", insertValue: "/local status", description: "show local-player status"},
-					{value: "/local reset", insertValue: "/local reset", description: "clear runtime metadata"},
-				}
+				m.suggestions = m.buildSuggestions(m.input.Value())
 				m.suggestionIndex = 1
 				m.localPlayer = localPlayerStatus{
 					supported:       true,

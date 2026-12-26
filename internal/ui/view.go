@@ -390,7 +390,9 @@ func (m model) footerPanel(width int, layout layoutMetrics) string {
 	}
 
 	statusParts := make([]string, 0, 1)
-	if line := m.localPlayer.statusLine(); line != "" && m.playback.Device.ID == "" {
+	// The empty results panel already explains a missing local player.
+	explained := m.listMode == listModeSearch && m.resultCount == 0 && !m.localPlayer.binaryAvailable && m.localPlayer.message != ""
+	if line := m.localPlayer.statusLine(); line != "" && m.playback.Device.ID == "" && !explained {
 		statusParts = append(statusParts, line)
 	}
 	lines := make([]string, 0, 3)
@@ -446,13 +448,15 @@ func (m model) contextRailView(layout layoutMetrics) string {
 		lines = append(lines, selected...)
 	}
 
-	if total := len(m.list.Items()); total > 0 {
-		index := clampInt(m.list.Index()+1, 1, total)
-		remaining := maxInt(0, total-index)
+	if index, total := m.listPosition(); total > 0 {
+		more := ""
+		if m.listMode == listModeBrowse && m.browse.nextOffset > 0 {
+			more = "+"
+		}
 		lines = append(lines, "", "")
 		lines = append(lines, subtitleStyle.Render("List"))
-		lines = append(lines, infoStyle.Render(fmt.Sprintf("%d of %d", index, total)))
-		lines = append(lines, infoStyle.Render(fmt.Sprintf("%d left", remaining)))
+		lines = append(lines, infoStyle.Render(fmt.Sprintf("%d of %d%s", index, total, more)))
+		lines = append(lines, infoStyle.Render(fmt.Sprintf("%d%s left", total-index, more)))
 	}
 
 	if m.playback.Device.Name != "" {
@@ -615,7 +619,6 @@ func (m model) selectedContextLines(width int) []string {
 		if item.description != "" {
 			lines = append(lines, infoStyle.Render(truncateText(item.description, width)))
 		}
-		lines = append(lines, infoStyle.Render(strings.ToUpper(item.kind)))
 		return lines
 	case deviceItem:
 		lines := []string{titleStyle.Render(truncateText(item.title, width))}
