@@ -95,3 +95,21 @@ func TestSaveRoundTripsLocalPlayerConfig(t *testing.T) {
 		t.Fatalf("SpotifydPath = %q, want %q", loaded.LocalPlayer.SpotifydPath, "/usr/local/bin/spotifyd")
 	}
 }
+
+func TestLoadKeepsDefaultVolumeAndCacheLimitWhenOmitted(t *testing.T) {
+	for _, tt := range []struct {
+		body       string
+		volume, mb int
+	}{
+		{`{"backend":"pulseaudio"}`, 100, 1024},
+		{`{"initial_volume":0,"cache_limit_mb":0}`, 0, 0},
+	} {
+		var cfg LocalPlayerConfig
+		if err := cfg.UnmarshalJSON([]byte(tt.body)); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.InitialVolume != tt.volume || cfg.CacheLimitMB != tt.mb {
+			t.Errorf("%s: volume = %d, cache = %d; want %d, %d", tt.body, cfg.InitialVolume, cfg.CacheLimitMB, tt.volume, tt.mb)
+		}
+	}
+}

@@ -8,8 +8,8 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/petrosxen/spotui/internal/app"
-	"github.com/petrosxen/spotui/internal/spoterr"
+	"github.com/petrosxen12/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/spoterr"
 )
 
 type listMode string
@@ -22,41 +22,50 @@ const (
 )
 
 type model struct {
-	service                  app.PlayerService
-	list                     list.Model
-	input                    textinput.Model
-	width                    int
-	height                   int
-	inputFocused             bool
-	connectionStatus         string
-	bannerText               string
-	bannerIsError            bool
-	lastAction               string
-	lastActionErr            bool
-	query                    string
-	lastResults              app.Results
-	listMode                 listMode
-	playback                 app.PlaybackState
-	pollEvery                time.Duration
-	resultCount              int
-	suggestions              []suggestion
-	suggestionIndex          int
-	suggestionsOpen          bool
-	accentColor              string
-	accentColorCache         map[string]string
-	accentColorPending       string
-	deviceCache              []app.Device
-	deviceCacheReady         bool
-	deviceCacheBusy          bool
-	localPlayer              localPlayerStatus
-	viewHistory              []viewState
-	pollFailures             int
-	lastPlaybackPollAt       time.Time
-	localPlayerStoppedByUser bool
-	localPlayerRecovering    bool
-	lastActionUntil          time.Time
-	bootFrames               int
-	bootAnimationDone        bool
+	service            app.PlayerService
+	list               list.Model
+	input              textinput.Model
+	width              int
+	height             int
+	inputFocused       bool
+	connectionStatus   string
+	bannerText         string
+	bannerIsError      bool
+	bannerFromPoll     bool
+	bannerUntil        time.Time
+	connected          bool
+	connectionRetryAt  time.Time
+	lastAction         string
+	lastActionErr      bool
+	query              string
+	lastResults        app.Results
+	listMode           listMode
+	playback           app.PlaybackState
+	pollEvery          time.Duration
+	resultCount        int
+	suggestions        []suggestion
+	suggestionIndex    int
+	suggestionsOpen    bool
+	accentColor        string
+	accentColorCache   map[string]string
+	accentColorPending string
+	deviceCache        []app.Device
+	deviceCacheReady   bool
+	deviceCacheBusy    bool
+	localPlayer        localPlayerStatus
+	viewHistory        []viewState
+	pollFailures       int
+	// Actions refresh playback immediately, on top of the scheduled poll. Each completed
+	// refresh starts a new generation so only the newest timer survives; otherwise every
+	// action would leave another polling loop running.
+	pollGeneration            int
+	localPlayerPollGeneration int
+	lastPlaybackPollAt        time.Time
+	localPlayerStoppedByUser  bool
+	localPlayerRecovering     bool
+	lastActionUntil           time.Time
+	bootFrames                int
+	bootAnimationDone         bool
 }
 
 type viewState struct {
@@ -78,7 +87,6 @@ func (m model) Init() tea.Cmd {
 		checkConnectionCmd(m.service),
 		fetchPlaybackCmd(m.service),
 		fetchLocalPlayerStatusCmd(m.service),
-		pollLocalPlayerCmd(localPlayerPollInterval),
 		bootAnimationCmd(),
 	)
 }
@@ -92,7 +100,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyMsg:
 		switch msg.String() {
-		case "ctrl+c", "q":
+		case "ctrl+c":
 			return m, tea.Quit
 		case "tab":
 			if m.inputFocused && m.suggestionsOpen {
@@ -134,6 +142,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch msg.String() {
+		case "q":
+			return m, tea.Quit
 		case "esc":
 			if m.popViewState() {
 				return m, nil
@@ -162,16 +172,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case connectionMsg:
 		if msg.err != nil {
+			m.connected = false
+			m.connectionRetryAt = time.Now().Add(maxDuration(connectionRetryInterval, spoterr.RetryAfter(msg.err)))
 			m.connectionStatus = msg.err.Error()
-			m.showBannerForError(msg.err)
+			m.showPollBanner(msg.err)
 			return m, nil
 		}
+		m.connected = true
 		if msg.user.DisplayName != "" {
 			m.connectionStatus = fmt.Sprintf("Connected as %s (%s)", msg.user.DisplayName, msg.user.ID)
 		} else {
 			m.connectionStatus = fmt.Sprintf("Connected as %s", msg.user.ID)
 		}
-		m.clearBanner()
+		m.clearPollBanner()
 		return m, nil
 	case searchMsg:
 		if msg.err != nil {
@@ -185,7 +198,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.listMode = listModeSearch
 		m.list.SetItems(itemsFromResults(msg.results))
 		selectFirstResult(&m.list)
-		m.resultCount = len(msg.results.Tracks) + len(msg.results.Playlists)
+		m.resultCount = len(m.lastPlayableItems())
 		actionCmd := m.setLastAction(fmt.Sprintf("Loaded %d results for %q", m.resultCount, msg.query), false)
 		m.clearBanner()
 		return m, actionCmd
@@ -258,24 +271,35 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clearBanner()
 		return m, actionCmd
 	case playbackMsg:
+		m.pollGeneration++
+		// Time spent waiting on a request is not sleep, so restart the gap clock, unless
+		// the wait was too long for the HTTP timeouts to explain.
+		now := time.Now().Round(0)
+		if now.Sub(m.lastPlaybackPollAt) <= m.pollEvery+maxRequestDuration {
+			m.lastPlaybackPollAt = now
+		}
 		if msg.err == nil {
 			previousTitle := playbackWindowTitle(m.playback)
 			m.playback = msg.state
 			m.pollFailures = 0
 			m.pollEvery = nextPollInterval(msg.state)
-			m.clearBanner()
+			m.clearPollBanner()
 			var titleCmd tea.Cmd
 			if title := playbackWindowTitle(m.playback); title != previousTitle {
 				titleCmd = tea.SetWindowTitle(title)
 			}
-			return m, tea.Batch(pollPlaybackCmd(m.pollEvery), m.refreshAccentColor(), titleCmd)
+			var connectionCmd tea.Cmd
+			if !m.connected && !m.connectionRetryAt.IsZero() && now.After(m.connectionRetryAt) {
+				m.connectionRetryAt = time.Time{}
+				connectionCmd = checkConnectionCmd(m.service)
+			}
+			return m, tea.Batch(pollPlaybackCmd(m.pollEvery, m.pollGeneration), m.refreshAccentColor(), titleCmd, connectionCmd)
 		} else {
 			m.pollFailures++
-			m.setLastAction(msg.err.Error(), true)
-			m.showBannerForError(msg.err)
+			m.showPollBanner(msg.err)
 			m.pollEvery = nextPollIntervalForError(msg.err, m.pollFailures)
 		}
-		return m, pollPlaybackCmd(m.pollEvery)
+		return m, pollPlaybackCmd(m.pollEvery, m.pollGeneration)
 	case bootAnimationMsg:
 		if m.bootAnimationDone {
 			return m, nil
@@ -287,11 +311,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, bootAnimationCmd()
 	case localPlayerStatusMsg:
-		if msg.err != nil {
-			return m, pollLocalPlayerCmd(localPlayerPollInterval)
+		m.localPlayerPollGeneration++
+		if msg.err == nil {
+			m.localPlayer = msg.status
 		}
-		m.localPlayer = msg.status
-		return m, pollLocalPlayerCmd(localPlayerPollInterval)
+		return m, pollLocalPlayerCmd(localPlayerPollInterval, m.localPlayerPollGeneration)
 	case localPlayerActionMsg:
 		if msg.action == localPlayerActionRecover {
 			m.localPlayerRecovering = false
@@ -343,6 +367,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clearBanner()
 		return m, tea.Batch(fetchPlaybackCmd(m.service), actionCmd)
 	case pollTickMsg:
+		if msg.generation != m.pollGeneration {
+			return m, nil
+		}
 		polledAt := msg.at
 		if polledAt.IsZero() {
 			polledAt = time.Now()
@@ -358,6 +385,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, fetchPlaybackCmd(m.service)
 	case localPlayerPollTickMsg:
+		if msg.generation != m.localPlayerPollGeneration {
+			return m, nil
+		}
 		return m, fetchLocalPlayerStatusCmd(m.service)
 	}
 
@@ -371,11 +401,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) shouldRecoverLocalPlayer(pollGap time.Duration) bool {
-	if m.pollEvery <= 0 || pollGap <= 3*m.pollEvery || m.localPlayerStoppedByUser || m.localPlayerRecovering {
+	if m.pollEvery <= 0 || pollGap <= maxDuration(3*m.pollEvery, minSleepGap) || m.localPlayerStoppedByUser || m.localPlayerRecovering {
 		return false
 	}
-	if strings.EqualFold(m.localPlayer.process, "running") {
-		return true
+	// Recovery restarts spotifyd and moves playback to it, so leave other devices alone.
+	if m.playback.Device.ID == "" && m.playback.Device.Name == "" {
+		return strings.EqualFold(m.localPlayer.process, "running")
 	}
 	return m.localPlayer.device != "" && strings.EqualFold(m.playback.Device.Name, m.localPlayer.device)
 }
@@ -386,19 +417,47 @@ func (m *model) showBannerForError(err error) {
 	}
 	m.bannerText = spoterr.BannerMessage(err)
 	m.bannerIsError = true
+	m.bannerFromPoll = false
+	m.bannerUntil = time.Now().Add(errorDisplayDuration)
+}
+
+// showPollBanner reports a background failure. It stays up until a refresh succeeds.
+func (m *model) showPollBanner(err error) {
+	m.showBannerForError(err)
+	m.bannerFromPoll = true
+	m.bannerUntil = time.Time{}
+}
+
+// clearPollBanner drops a background failure without hiding the result of a user action.
+func (m *model) clearPollBanner() {
+	if m.bannerFromPoll {
+		m.clearBanner()
+	}
+}
+
+func (m model) currentBanner() string {
+	if !m.bannerUntil.IsZero() && time.Now().After(m.bannerUntil) {
+		return ""
+	}
+	return m.bannerText
 }
 
 func (m *model) clearBanner() {
 	m.bannerText = ""
 	m.bannerIsError = false
+	m.bannerFromPoll = false
+	m.bannerUntil = time.Time{}
 }
 
 func (m *model) setLastAction(text string, isErr bool) tea.Cmd {
 	m.lastAction = text
 	m.lastActionErr = isErr
-	if isErr || text == "" {
+	switch {
+	case text == "":
 		m.lastActionUntil = time.Time{}
-	} else {
+	case isErr:
+		m.lastActionUntil = time.Now().Add(errorDisplayDuration)
+	default:
 		m.lastActionUntil = time.Now().Add(5 * time.Second)
 	}
 	return nil
@@ -408,7 +467,7 @@ func (m model) currentLastAction() string {
 	if m.lastAction == "" {
 		return ""
 	}
-	if m.lastActionErr || m.lastActionUntil.IsZero() || time.Now().Before(m.lastActionUntil) {
+	if m.lastActionUntil.IsZero() || time.Now().Before(m.lastActionUntil) {
 		return m.lastAction
 	}
 	return ""

@@ -14,11 +14,14 @@ import (
 	"net/url"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/petrosxen/spotui/internal/config"
-	"github.com/petrosxen/spotui/internal/spoterr"
+	"github.com/petrosxen12/spotui/internal/config"
+	"github.com/petrosxen12/spotui/internal/safetext"
+	"github.com/petrosxen12/spotui/internal/spoterr"
 )
 
 const (
@@ -36,7 +39,12 @@ var scopes = []string{
 
 type Manager struct {
 	config *config.Config
+	// mu keeps concurrent requests from each spending the same refresh token: Spotify
+	// invalidates the old one whenever it issues a replacement.
+	mu sync.Mutex
 }
+
+var tokenHTTPClient = &http.Client{Timeout: 15 * time.Second}
 
 func NewManager(cfg *config.Config) (*Manager, error) {
 	if cfg == nil {
@@ -110,6 +118,9 @@ func (m *Manager) Login(ctx context.Context) (*Token, error) {
 }
 
 func (m *Manager) ValidAccessToken(ctx context.Context) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	token, err := LoadToken()
 	if err != nil {
 		return "", err
@@ -122,6 +133,13 @@ func (m *Manager) ValidAccessToken(ctx context.Context) (string, error) {
 	}
 	refreshed, err := m.Refresh(ctx, token)
 	if err != nil {
+		if spoterr.KindOf(err) != spoterr.KindAuthExpired && !token.Expired() {
+			return token.AccessToken, nil // transient failure, and the token still works
+		}
+		// Another spotui process may have refreshed first and replaced the token on disk.
+		if latest, loadErr := LoadToken(); loadErr == nil && latest.AccessToken != token.AccessToken && !latest.Expired() {
+			return latest.AccessToken, nil
+		}
 		return "", err
 	}
 	return refreshed.AccessToken, nil
@@ -172,6 +190,14 @@ func waitForCode(ctx context.Context, redirect *url.URL, expectedState string) (
 			http.Error(w, "state mismatch", http.StatusBadRequest)
 			select {
 			case errCh <- errors.New("state mismatch during OAuth callback"):
+			default:
+			}
+			return
+		}
+		if reason := r.URL.Query().Get("error"); reason != "" {
+			http.Error(w, "Spotify login was not completed. You can close this window.", http.StatusBadRequest)
+			select {
+			case errCh <- fmt.Errorf("Spotify login was not completed: %s", safetext.Clean(reason)):
 			default:
 			}
 			return
@@ -239,9 +265,9 @@ func doTokenRequest(ctx context.Context, form url.Values) (*Token, error) {
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := tokenHTTPClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request Spotify token: %w", err)
+		return nil, spoterr.Wrap(spoterr.KindNetworkFailure, "could not reach Spotify to refresh the login", err)
 	}
 	defer resp.Body.Close()
 
@@ -250,7 +276,7 @@ func doTokenRequest(ctx context.Context, form url.Values) (*Token, error) {
 		return nil, fmt.Errorf("read token response: %w", err)
 	}
 	if resp.StatusCode >= 400 {
-		return nil, classifyTokenError(body)
+		return nil, classifyTokenError(resp.StatusCode, resp.Header, body)
 	}
 
 	var payload struct {
@@ -276,7 +302,9 @@ func doTokenRequest(ctx context.Context, form url.Values) (*Token, error) {
 	}, nil
 }
 
-func classifyTokenError(body []byte) error {
+// classifyTokenError reports an expired login only when Spotify rejects the grant itself.
+// Outages and rate limits leave the refresh token valid, so they must stay retryable.
+func classifyTokenError(status int, header http.Header, body []byte) error {
 	var apiErr struct {
 		Error            string `json:"error"`
 		ErrorDescription string `json:"error_description"`
@@ -291,7 +319,22 @@ func classifyTokenError(body []byte) error {
 		message = apiErr.Error
 	}
 
-	return spoterr.New(spoterr.KindAuthExpired, "Spotify token error: "+message)
+	message = "Spotify token error: " + safetext.Clean(message)
+
+	switch {
+	case status == http.StatusTooManyRequests:
+		err := spoterr.New(spoterr.KindRateLimited, message)
+		if seconds, parseErr := strconv.Atoi(header.Get("Retry-After")); parseErr == nil && seconds > 0 {
+			return spoterr.WithRetryAfter(err, time.Duration(seconds)*time.Second)
+		}
+		return err
+	case status >= 500:
+		return spoterr.New(spoterr.KindNetworkFailure, message)
+	case apiErr.Error == "invalid_client":
+		return errors.New(message + "; check your Spotify client ID")
+	default:
+		return spoterr.New(spoterr.KindAuthExpired, message)
+	}
 }
 
 func buildAuthURL(clientID, redirectURI, codeChallenge, state string) string {

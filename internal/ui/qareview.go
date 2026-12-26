@@ -11,7 +11,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/petrosxen/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/app"
 )
 
 type QAReviewScenario struct {

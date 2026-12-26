@@ -2,8 +2,7 @@
 Nothing playing                                       
 ─────────────  0:00 / 0:00                            
 ┌──────────────────────────────────────────────────┐  
-│   /local start  start the lightweight local      │  
-│ player                                           │  
+│   /local start  start the lightweight local pla… │  
 │ › /local use  start and select the local player  │  
 │   /local status  show local-player status        │  
 │   /local reset  clear runtime metadata           │  

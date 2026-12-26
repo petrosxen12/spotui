@@ -18,7 +18,13 @@ func (m *Manager) inspectProcess(state State) (alive bool, matches bool, err err
 		return alive, false, err
 	}
 	matches, err = matchesManagedCommand(state.PID, state)
-	return alive, matches, err
+	if err != nil || matches {
+		return true, matches, err
+	}
+	// The kernel recycles pids, notably across reboots. A live process that is not
+	// spotifyd at all means ours is gone, so the recorded metadata is merely stale.
+	isSpotifyd, err := processLooksLikeSpotifyd(state.PID, state.BinaryPath)
+	return isSpotifyd, false, err
 }
 
 func matchesManagedCommand(pid int, state State) (bool, error) {
@@ -83,6 +89,9 @@ func processAlive(pid int) (bool, error) {
 	}
 	if errors.Is(err, syscall.ESRCH) {
 		return false, nil
+	}
+	if errors.Is(err, syscall.EPERM) {
+		return true, nil // exists, but belongs to another user
 	}
 	return false, fmt.Errorf("inspect process %d: %w", pid, err)
 }

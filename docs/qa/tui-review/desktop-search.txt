@@ -7,26 +7,26 @@
  Results for "fka twigs"                                                                                                │  Context              
  4 items  ·  ••······ 25%                                                                                               │  Search               
                                                                                                                         │  fka twigs            
- › Eusexua                                                                                                     TRACK    │                       
-   FKA twigs                                                                                                            │                       
+   Tracks                                                                                                               │                       
+                                                                                                                        │                       
                                                                                                                         │  Selection            
-   Cellophane                                                                                                  TRACK    │  Eusexua              
+ › Eusexua                                                                                                     TRACK    │  Eusexua              
    FKA twigs                                                                                                            │  FKA twigs            
                                                                                                                         │  TRACK                
-   Two Weeks                                                                                                   TRACK    │                       
+   Cellophane                                                                                                  TRACK    │                       
    FKA twigs                                                                                                            │                       
                                                                                                                         │  List                 
-   twigs study session                                                                                      PLAYLIST    │  1 of 4               
-   playlist by Petros Xen                                                                                               │  3 left               
+   Two Weeks                                                                                                   TRACK    │  2 of 6               
+   FKA twigs                                                                                                            │  4 left               
                                                                                                                         │                       
-                                                                                                                        │                       
+   Playlists                                                                                                            │                       
                                                                                                                         │  Output               
                                                                                                                         │  Office Speakers      
-                                                                                                                        │                       
-                                                                                                                        │                       
+   twigs study session                                                                                      PLAYLIST    │                       
+   playlist by Petros Xen                                                                                               │                       
                                                                                                                         │  Next                 
                                                                                                                         │  Drums of Death       
                                                                                                                         │  FKA twigs            
  Loaded 4 results for "fka twigs"                                                                                                               
- / commands  ·  q quit                                                                                                                          
+ / commands  ·  tab search  ·  q quit                                                                                                           
                                                                                                                                                 

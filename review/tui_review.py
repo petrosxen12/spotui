@@ -435,8 +435,7 @@ def main() -> None:
     # any later steps (publishing the PR comment, uploading artifacts) that read this
     # script's outputs — exactly the steps needed to see *why* it failed. CI gating on
     # ci_status is the caller's job: tui-review.yml has a dedicated step for it that
-    # runs after the comment/upload steps; tui-autofix.yml reads the report file directly
-    # and already ignores this script's exit code (`|| true`).
+    # runs after the comment/upload steps.
 
 
 if __name__ == "__main__":

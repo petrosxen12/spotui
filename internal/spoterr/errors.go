@@ -101,6 +101,9 @@ func BannerMessage(err error) string {
 	case KindPremiumRequired:
 		return "Spotify Premium is required for playback control."
 	case KindRateLimited:
+		if wait := RetryAfter(err); wait > 0 {
+			return fmt.Sprintf("Spotify is rate limiting requests. Retrying in %s.", wait.Round(time.Second))
+		}
 		return "Spotify is rate limiting requests. spotui is backing off."
 	case KindNetworkFailure:
 		return "Network request failed. spotui will retry with backoff."

@@ -14,10 +14,10 @@ func TestSaveTrack(t *testing.T) {
 		if r.Method != http.MethodPut {
 			t.Fatalf("method = %q, want PUT", r.Method)
 		}
-		if r.URL.Path != "/v1/me/tracks" {
-			t.Fatalf("path = %q, want /v1/me/tracks", r.URL.Path)
+		if r.URL.Path != "/v1/me/library" {
+			t.Fatalf("path = %q, want /v1/me/library", r.URL.Path)
 		}
-		assertTrackIDsBody(t, r, "track-1")
+		assertTrackURI(t, r)
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -31,10 +31,10 @@ func TestRemoveSavedTrack(t *testing.T) {
 		if r.Method != http.MethodDelete {
 			t.Fatalf("method = %q, want DELETE", r.Method)
 		}
-		if r.URL.Path != "/v1/me/tracks" {
-			t.Fatalf("path = %q, want /v1/me/tracks", r.URL.Path)
+		if r.URL.Path != "/v1/me/library" {
+			t.Fatalf("path = %q, want /v1/me/library", r.URL.Path)
 		}
-		assertTrackIDsBody(t, r, "track-1")
+		assertTrackURI(t, r)
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -48,12 +48,10 @@ func TestIsTrackSaved(t *testing.T) {
 		if r.Method != http.MethodGet {
 			t.Fatalf("method = %q, want GET", r.Method)
 		}
-		if r.URL.Path != "/v1/me/tracks/contains" {
-			t.Fatalf("path = %q, want /v1/me/tracks/contains", r.URL.Path)
+		if r.URL.Path != "/v1/me/library/contains" {
+			t.Fatalf("path = %q, want /v1/me/library/contains", r.URL.Path)
 		}
-		if got := r.URL.Query().Get("ids"); got != "track-1" {
-			t.Fatalf("ids = %q, want track-1", got)
-		}
+		assertTrackURI(t, r)
 		writeSavedTrackJSON(t, w, []bool{true})
 	})
 
@@ -101,17 +99,10 @@ func newSavedTrackTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	return client
 }
 
-func assertTrackIDsBody(t *testing.T, r *http.Request, want string) {
+func assertTrackURI(t *testing.T, r *http.Request) {
 	t.Helper()
-
-	var body struct {
-		IDs []string `json:"ids"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		t.Fatalf("decode request body: %v", err)
-	}
-	if len(body.IDs) != 1 || body.IDs[0] != want {
-		t.Fatalf("ids = %#v, want [%q]", body.IDs, want)
+	if got := r.URL.Query().Get("uris"); got != "spotify:track:track-1" {
+		t.Fatalf("uris = %q, want spotify:track:track-1", got)
 	}
 }
 

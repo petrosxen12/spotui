@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/petrosxen12/spotui/internal/safetext"
 )
 
 func (m *Manager) verifyStartup(ctx context.Context, pid int, binaryPath string, startedAt time.Time) (Status, error) {
@@ -48,7 +50,7 @@ func tailLog(path string, maxLines int) string {
 	lines := make([]string, 0, maxLines)
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
+		lines = append(lines, safetext.Clean(scanner.Text()))
 		if len(lines) > maxLines {
 			lines = lines[1:]
 		}

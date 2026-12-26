@@ -14,8 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petrosxen/spotui/internal/config"
-	"github.com/petrosxen/spotui/internal/spoterr"
+	"github.com/petrosxen12/spotui/internal/config"
+	"github.com/petrosxen12/spotui/internal/safetext"
+	"github.com/petrosxen12/spotui/internal/spoterr"
 )
 
 const baseURL = "https://api.spotify.com/v1"
@@ -89,6 +90,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if err := json.Unmarshal(respBody, out); err != nil {
 		return fmt.Errorf("decode Spotify response: %w", err)
 	}
+	safetext.CleanStrings(out)
 	return nil
 }
 
@@ -105,6 +107,7 @@ func classifyError(status int, header http.Header, body []byte) error {
 	if message == "" {
 		message = strings.TrimSpace(string(body))
 	}
+	message = safetext.Clean(message)
 
 	switch status {
 	case http.StatusUnauthorized:

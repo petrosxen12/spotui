@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/petrosxen/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/app"
 )
 
 type resultDelegate struct {
@@ -328,7 +328,7 @@ func itemsFromTrackDetails(details app.TrackDetails) []list.Item {
 		{badge: "DETAIL", title: "Album", description: details.Album},
 		{badge: "DETAIL", title: "Status", description: trackStatusSummary(details)},
 		{badge: "DETAIL", title: "Explicit", description: yesNo(details.Explicit)},
-		{badge: "DETAIL", title: "Popularity", description: fmt.Sprintf("%d/100", details.Popularity)},
+		{badge: "DETAIL", title: "Popularity", description: popularityLabel(details.Popularity)},
 		{badge: "DETAIL", title: "Device", description: details.DeviceName},
 		{badge: "DETAIL", title: "Track URI", description: details.TrackURI},
 		{badge: "DETAIL", title: "Context URI", description: details.ContextURI},
@@ -395,6 +395,14 @@ func timeSignatureLabel(signature int) string {
 		return ""
 	}
 	return fmt.Sprintf("%d beats/bar", signature)
+}
+
+// popularityLabel is empty when Spotify withholds the field, as it does for newer apps.
+func popularityLabel(popularity int) string {
+	if popularity <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d/100", popularity)
 }
 
 func yesNo(value bool) string {

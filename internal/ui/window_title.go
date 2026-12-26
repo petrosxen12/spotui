@@ -2,20 +2,15 @@ package ui
 
 import (
 	"strings"
-	"unicode"
 
-	"github.com/petrosxen/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/app"
+	"github.com/petrosxen12/spotui/internal/safetext"
 )
 
 func playbackWindowTitle(state app.PlaybackState) string {
 	// Metadata must not introduce terminal control sequences into the title.
 	clean := func(value string) string {
-		return strings.TrimSpace(strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return -1
-			}
-			return r
-		}, value))
+		return strings.TrimSpace(safetext.Clean(value))
 	}
 	title := clean(state.ItemName)
 	if title == "" {
