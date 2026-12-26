@@ -7,7 +7,7 @@
  Devices                                                                                                    
  3 devices  ·  •••••··· 66%                                                                                 
                                                                                                             
-   MacBook Pro                                                                                       DEVICE 
+   MacBook Pro                                                                                     ● DEVICE 
    Computer • active                                                                                        
                                                                                                             
  · Kitchen HomePod                                                                                   DEVICE 
@@ -20,5 +20,5 @@
                                                                                                             
                                                                                                             
  Selected device: MacBook Pro                                                                               
- / commands  ·  q quit                                                                                      
+ / commands  ·  tab results  ·  ctrl+c quit                                                                 
                                                                                                             

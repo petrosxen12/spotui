@@ -20,6 +20,7 @@ graph TD
     CONFIG["internal/config<br/>config.json, device prefs"]
     SPOTIFYD["internal/spotifyd<br/>local player process"]
     SPOTERR["internal/spoterr<br/>typed errors"]
+    SAFETEXT["internal/safetext<br/>terminal-safe text"]
 
     CLI --> APP
     TUI --> APP
@@ -30,6 +31,10 @@ graph TD
     SPOTIFY --> AUTH
     SPOTIFY -.-> SPOTERR
     APP -.-> SPOTERR
+    SPOTIFY -.-> SAFETEXT
+    AUTH -.-> SAFETEXT
+    SPOTIFYD -.-> SAFETEXT
+    TUI -.-> SAFETEXT
 
     SPOTIFY --> API["Spotify Web API"]
     SPOTIFYD --> DAEMON["spotifyd process"]
@@ -56,7 +61,8 @@ graph TD
 - Owns lightweight state and caching:
   - last search is persisted in `config.json`
   - playlist lists are cached in memory for 60 seconds
-  - last-used device metadata is persisted after selection or observed playback
+  - last-used device metadata is persisted after selection, or when observed playback moves to another device
+  - config writes re-read the file and change only their own fields, so the TUI does not revert CLI edits
 - Resolves playback devices in this order:
   - preferred device id
   - last used device id
@@ -71,6 +77,8 @@ graph TD
   - active playback: about 1.5 seconds
   - paused playback: 4 seconds
   - no active device: 6 seconds
+  - each completed refresh replaces the pending timer, so actions never add extra polling loops
+  - after a rate limit, never sooner than Spotify's `Retry-After`
 
 ### `internal/spotify`
 - Thin Spotify Web API client.
@@ -80,7 +88,7 @@ graph TD
 ### `internal/auth`
 - Handles Authorization Code with PKCE login.
 - Runs the loopback callback server.
-- Loads, saves, validates, and refreshes tokens.
+- Loads, saves, validates, and refreshes tokens. Concurrent requests share one refresh.
 
 ### `internal/config`
 - Loads and saves config under `~/.config/spotui/` or `XDG_CONFIG_HOME`.
@@ -96,6 +104,10 @@ graph TD
 ### `internal/spoterr`
 - Defines typed errors for auth expiry, no active device, rate limiting, premium-required, and network failures.
 - Keeps error handling consistent across the Spotify client, service layer, and TUI.
+
+### `internal/safetext`
+- Strips control characters from Spotify-supplied text, which other users can choose, before it reaches the terminal.
+- Applied to every decoded Spotify response in `internal/spotify`.
 
 ## Runtime Flow
 

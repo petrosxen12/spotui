@@ -31,7 +31,10 @@ type layoutMetrics struct {
 	footerVisible       bool
 	footerShowStatus    bool
 	footerShowHints     bool
+	suggestionRows      int
 }
+
+const maxSuggestionRows = 5
 
 type layoutHeightMode string
 
@@ -150,6 +153,9 @@ func (m model) layoutMetricsForWidth(bodyWidth int, paddingX int, paddingY int, 
 
 	pageVertical := paddingY * 2
 	playbarHeight := lipgloss.Height(m.playbarContainerStyle(tempLayout).Width(bodyWidth).Render(m.playbarView(tempLayout)))
+	// The popup adds a border and the input line around its rows. Shrink it before letting
+	// it push the rest of the interface off screen.
+	tempLayout.suggestionRows = clampInt(m.height-pageVertical-playbarHeight-3, 1, maxSuggestionRows)
 	commandBarHeight := lipgloss.Height(m.commandBarContainerStyle().Width(bodyWidth).Render(m.commandBarView(tempLayout)))
 	footerHeight := 0
 	if footerVisible {
@@ -170,27 +176,8 @@ func (m model) layoutMetricsForWidth(bodyWidth int, paddingX int, paddingY int, 
 	}
 	listHeight := clampInt(available, minListHeight, maxInt(minListHeight, available))
 
-	return layoutMetrics{
-		bodyWidth:           bodyWidth,
-		mainWidth:           mainWidth,
-		compact:             compact,
-		widthCompact:        widthCompact,
-		heightCompact:       heightCompact,
-		heightMode:          heightMode,
-		playbarCompact:      playbarCompact,
-		playbarMinimal:      playbarMinimal,
-		playbarProgressLen:  playbarProgressLen,
-		listHeight:          listHeight,
-		resultsChromeHeight: resultsChromeHeight,
-		inputWidth:          inputWidth,
-		pagePaddingX:        paddingX,
-		pagePaddingY:        paddingY,
-		railEnabled:         railEnabled,
-		railWidth:           railWidth,
-		footerVisible:       footerVisible,
-		footerShowStatus:    footerShowStatus,
-		footerShowHints:     footerShowHints,
-	}
+	tempLayout.listHeight = listHeight
+	return tempLayout
 }
 
 func (m model) shouldShowContextRail() bool {
@@ -336,7 +323,8 @@ func nextPollIntervalForError(err error, failures int) time.Duration {
 		failures = 1
 	}
 	backoff := base * time.Duration(1<<minInt(failures-1, 3))
-	return minDuration(backoff, 30*time.Second)
+	// Never retry sooner than Spotify asked, however long that is.
+	return maxDuration(minDuration(backoff, 30*time.Second), spoterr.RetryAfter(err))
 }
 
 func maxInt(a, b int) int {
@@ -361,6 +349,13 @@ func clampInt(value, min, max int) int {
 		return max
 	}
 	return value
+}
+
+func maxDuration(a, b time.Duration) time.Duration {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func minDuration(a, b time.Duration) time.Duration {

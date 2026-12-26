@@ -27,22 +27,30 @@ Raw terminal recordings: [spotui-demo.cast](./docs/screenshots/spotui-demo.cast)
 
 ## Requirements
 
-- Go 1.24.2+
-- Spotify app client ID
+- Linux (amd64 or arm64)
+- A Spotify app client ID (free to create; the app owner needs Spotify Premium)
 - Spotify Premium for playback control
+- Go 1.24.2+ only if you install with Go or build from source
 - `spotifyd` on Linux for local playback without the full Spotify desktop app (prefer the upstream release binary over the Homebrew build — it has a fuller backend set for PipeWire/PulseAudio setups)
 
 ## Quick Start
 
 1. Create a Spotify app at <https://developer.spotify.com/dashboard> and add this redirect URI: `http://127.0.0.1:8888/callback`
-2. Export your client ID and build:
+2. Install spotui: download a binary from the [latest release](https://github.com/petrosxen12/spotui/releases/latest) and put it on your `PATH`, or use Go:
+
+```bash
+go install github.com/petrosxen12/spotui/cmd/spotui@latest
+```
+
+3. Log in and launch:
 
 ```bash
 export SPOTUI_CLIENT_ID=your_spotify_client_id
-go build -o spotui ./cmd/spotui   # or: task build
-./spotui login --client-id "$SPOTUI_CLIENT_ID"
-./spotui tui
+spotui login --client-id "$SPOTUI_CLIENT_ID"
+spotui tui
 ```
+
+To build from a checkout instead, run `go build -o spotui ./cmd/spotui` (or `task build`).
 
 ## Usage
 
@@ -81,7 +89,9 @@ On PipeWire desktops, leave `audio_device` empty unless you need to force a sink
 
 ## TUI
 
-Run `spotui tui` for the interactive interface: type a query and press `Enter` to search, `/help` for the slash-command list, `Tab` for autocomplete, `q`/`Ctrl+C` to quit.
+Run `spotui tui` for the interactive interface: type a query and press `Enter` to search, `/help` for the slash-command list, `Tab` for autocomplete or to move between search and results. `Ctrl+C` quits from anywhere; `q` quits when the results list is focused.
+
+Quitting the TUI also stops the managed local player, including one started with `spotui local start`.
 
 `/local` expands to local-player subcommands (`start`, `stop`, `use`, `status`, `reset`); `/device` uses known Spotify devices; `/play` uses the latest search results.
 
@@ -104,6 +114,7 @@ export SPOTUI_REDIRECT_URI=http://127.0.0.1:8888/callback
 | `audio_device` | `""` | Output device; empty uses `spotifyd`'s default |
 | `bitrate` | `320` | Streaming kbps; valid values `96`/`160`/`320`, else resets to `320` |
 | `initial_volume` | `100` | `0`-`100`; out-of-range resets to `100` |
+| `cache_limit_mb` | `1024` | Maximum size of `spotifyd`'s audio cache in MB; `0` removes the limit |
 | `spotifyd_path` | `""` | Path to the `spotifyd` binary; empty looks up `PATH` |
 | `use_mpris` | `true` | Enables MPRIS (D-Bus) integration; set `false` on systems without a D-Bus session bus |
 
@@ -115,7 +126,7 @@ export SPOTUI_REDIRECT_URI=http://127.0.0.1:8888/callback
 
 **Linux audio backend issues** — on PipeWire, prefer an upstream `spotifyd` full build with `backend = "pulseaudio"`, and avoid forcing `audio_device`. PortAudio-specific device errors are usually a `spotifyd` build issue, not `spotui`.
 
-**Login expired** — `spotui login --client-id "$SPOTUI_CLIENT_ID"`
+**Login expired** — `spotui login --client-id "$SPOTUI_CLIENT_ID"`. Spotify ends every login after about six months, so this is expected occasionally.
 
 **Premium required** — playback control requires Spotify Premium.
 
@@ -130,5 +141,11 @@ PRs touching TUI surfaces also run the `TUI Review` GitHub Actions workflow, whi
 ## Development
 
 ```bash
-go test ./...
+go test -race ./...
 ```
+
+Report security issues privately; see [SECURITY.md](./SECURITY.md).
+
+## License
+
+[MIT](./LICENSE)

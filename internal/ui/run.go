@@ -17,6 +17,13 @@ const (
 	playbackPollIdle        = 4 * time.Second
 	playbackPollNoDevice    = 6 * time.Second
 	localPlayerPollInterval = 30 * time.Second
+	connectionRetryInterval = 30 * time.Second
+	errorDisplayDuration    = 10 * time.Second
+	// maxRequestDuration covers a playback refresh: a token refresh plus two API calls,
+	// each with a 15 second timeout.
+	maxRequestDuration = 45 * time.Second
+	// minSleepGap keeps brief stalls from being mistaken for the machine sleeping.
+	minSleepGap = 10 * time.Second
 )
 
 func Run(service app.PlayerService) error {

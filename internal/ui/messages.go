@@ -68,10 +68,14 @@ type accentColorMsg struct {
 	err         error
 }
 
+// pollTickMsg carries the generation of the timer that sent it; see model.pollGeneration.
 type pollTickMsg struct {
-	at time.Time
+	at         time.Time
+	generation int
 }
 
-type localPlayerPollTickMsg struct{}
+type localPlayerPollTickMsg struct {
+	generation int
+}
 
 type bootAnimationMsg struct{}

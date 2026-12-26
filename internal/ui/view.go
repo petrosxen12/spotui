@@ -134,7 +134,8 @@ func (m model) View() string {
 	if layout.footerVisible {
 		mainSections = append(mainSections, m.footerPanel(layout.mainWidth, layout))
 	}
-	return page.Width(m.width).Render(strings.Join(mainSections, "\n"))
+	// Terminals scroll when given too many lines, which hides the top of the interface.
+	return page.Width(m.width).MaxHeight(m.height).Render(strings.Join(mainSections, "\n"))
 }
 
 func (m model) playbarContainerStyle(layout layoutMetrics) lipgloss.Style {
@@ -368,6 +369,7 @@ func (m model) footerPanel(width int, layout layoutMetrics) string {
 	}
 
 	currentAction := m.currentLastAction()
+	banner := m.currentBanner()
 	statusTone := infoStyle
 	if m.lastActionErr {
 		statusTone = errorStyle
@@ -383,18 +385,22 @@ func (m model) footerPanel(width int, layout layoutMetrics) string {
 	if len(statusParts) > 0 {
 		lines = append(lines, commandHintStyle.Render(joinAndTruncate(width, "  ·  ", statusParts...)))
 	}
-	if m.bannerText != "" {
+	if banner != "" {
 		tone := commandHintStyle
 		if m.bannerIsError {
 			tone = bannerStyle
 		}
-		lines = append(lines, tone.Render(truncateText(m.bannerText, width)))
+		lines = append(lines, tone.Render(truncateText(banner, width)))
 	}
-	if layout.footerShowStatus && currentAction != "" {
+	if layout.footerShowStatus && currentAction != "" && currentAction != banner {
 		lines = append(lines, statusTone.Render(truncateText(currentAction, width)))
 	}
-	if layout.footerShowHints && m.bannerText == "" {
-		lines = append(lines, commandHintStyle.Render(truncateText("/ commands  ·  q quit", width)))
+	if layout.footerShowHints && banner == "" {
+		hint := "/ commands  ·  tab results  ·  ctrl+c quit"
+		if !m.inputFocused {
+			hint = "/ commands  ·  tab search  ·  q quit"
+		}
+		lines = append(lines, commandHintStyle.Render(truncateText(hint, width)))
 	}
 	return lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n"))
 }
@@ -527,17 +533,21 @@ func (m model) commandBarView(layout layoutMetrics) string {
 	input.PlaceholderStyle = commandHintStyle
 	input.Cursor.Style = m.commandPromptStyle()
 
-	inputLine := input.View()
-	inputView := inputShellStyle.Width(layout.bodyWidth).Render(inputLine)
 	if popup := m.suggestionsView(layout); popup != "" {
+		input.Width = maxInt(1, suggestionContentWidth(layout)-lipgloss.Width(input.Prompt)-1)
 		return lipgloss.NewStyle().
 			Padding(0, 1).
 			Border(lipgloss.NormalBorder()).
 			BorderForeground(lipgloss.Color(m.vividAccentColor())).
-			Width(maxInt(20, layout.bodyWidth-4)).
-			Render(strings.Join([]string{popup, inputLine}, "\n"))
+			Width(suggestionContentWidth(layout) + 2).
+			Render(strings.Join([]string{popup, input.View()}, "\n"))
 	}
-	return inputView
+	return inputShellStyle.Width(layout.bodyWidth).Render(input.View())
+}
+
+// suggestionContentWidth is the text width inside the popup's border and padding.
+func suggestionContentWidth(layout layoutMetrics) int {
+	return maxInt(1, layout.bodyWidth-6)
 }
 
 func (m model) commandPromptStyle() lipgloss.Style {
@@ -558,11 +568,14 @@ func (m model) suggestionsView(layout layoutMetrics) string {
 	if !m.suggestionsOpen || len(m.suggestions) == 0 {
 		return ""
 	}
-	visible := m.suggestions
-	if len(visible) > 5 {
-		visible = visible[:5]
+	rows := layout.suggestionRows
+	if rows <= 0 {
+		rows = maxSuggestionRows
 	}
-	contentWidth := maxInt(1, layout.bodyWidth-6)
+	// Scroll the window so the highlighted suggestion is always on screen.
+	start := maxInt(0, m.suggestionIndex-rows+1)
+	visible := m.suggestions[start:minInt(start+rows, len(m.suggestions))]
+	contentWidth := maxInt(1, suggestionContentWidth(layout)-2)
 	lines := make([]string, 0, len(visible))
 	for i, suggestion := range visible {
 		line := suggestion.value
@@ -571,7 +584,7 @@ func (m model) suggestionsView(layout layoutMetrics) string {
 		} else {
 			line = truncateText(line, contentWidth)
 		}
-		if i == m.suggestionIndex {
+		if start+i == m.suggestionIndex {
 			lines = append(lines, suggestionSelectedStyle.Render("› "+line))
 		} else {
 			lines = append(lines, commandHintStyle.Render("  "+line))

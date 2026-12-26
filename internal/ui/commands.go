@@ -268,15 +268,15 @@ func toggleLikeCmd(service app.PlayerService) tea.Cmd {
 	}
 }
 
-func pollPlaybackCmd(interval time.Duration) tea.Cmd {
+func pollPlaybackCmd(interval time.Duration, generation int) tea.Cmd {
 	return tea.Tick(interval, func(tickedAt time.Time) tea.Msg {
-		return pollTickMsg{at: tickedAt.Round(0)}
+		return pollTickMsg{at: tickedAt.Round(0), generation: generation}
 	})
 }
 
-func pollLocalPlayerCmd(interval time.Duration) tea.Cmd {
+func pollLocalPlayerCmd(interval time.Duration, generation int) tea.Cmd {
 	return tea.Tick(interval, func(time.Time) tea.Msg {
-		return localPlayerPollTickMsg{}
+		return localPlayerPollTickMsg{generation: generation}
 	})
 }
 
