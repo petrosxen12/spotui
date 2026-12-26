@@ -49,3 +49,11 @@ func TestMissingPlayerIsExplainedOnce(t *testing.T) {
 		t.Fatalf("explanation shown %d times, want 1", got)
 	}
 }
+
+func TestSVGSpansKeepColorAndWeight(t *testing.T) {
+	got := svgSpans("a<\x1b[1;38;2;29;185;84mb\x1b[0m c")
+	want := `<tspan>a&lt;</tspan><tspan font-weight="bold" fill="rgb(29,185,84)">b</tspan><tspan> c</tspan>`
+	if got != want {
+		t.Fatalf("svgSpans() = %s, want %s", got, want)
+	}
+}
