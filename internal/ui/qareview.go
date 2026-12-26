@@ -138,6 +138,8 @@ func qaScenarioSpecs() []qaScenarioSpec {
 				m.playback = app.PlaybackState{
 					Device:         app.Device{ID: "desktop-airplay", Name: "Office Speakers", Type: "Speaker", IsActive: true},
 					IsPlaying:      true,
+					Volume:         75,
+					HasVolume:      true,
 					Progress:       97 * time.Second,
 					Duration:       271 * time.Second,
 					ItemName:       "Perfect Stranger",

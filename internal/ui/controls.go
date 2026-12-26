@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/petrosxen12/spotui/internal/app"
 )
 
@@ -229,7 +230,9 @@ func (m model) playbackModes() []string {
 	}
 	modes := make([]string, 0, 3)
 	if m.playback.HasVolume {
-		modes = append(modes, fmt.Sprintf("vol %d%%", m.playback.Volume))
+		modes = append(modes, fmt.Sprintf("vol %s %d%%",
+			lipgloss.NewStyle().Foreground(lipgloss.Color(m.vividAccentColor())).Render(volumeDial(m.playback.Volume)),
+			m.playback.Volume))
 	}
 	if m.playback.Shuffle {
 		modes = append(modes, "shuffle")
@@ -241,6 +244,23 @@ func (m model) playbackModes() []string {
 		modes = append(modes, "repeat one")
 	}
 	return modes
+}
+
+// volumeDial draws the volume as a circle that fills up. It is only full at 100 and only
+// empty at 0; everything between shows the nearest quarter.
+func volumeDial(percent int) string {
+	switch {
+	case percent <= 0:
+		return "○"
+	case percent < 38:
+		return "◔"
+	case percent < 63:
+		return "◑"
+	case percent < 100:
+		return "◕"
+	default:
+		return "●"
+	}
 }
 
 func repeatLabel(mode app.RepeatMode) string {

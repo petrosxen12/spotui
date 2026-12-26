@@ -106,7 +106,7 @@ Run `spotui` for the interactive interface. Type a query and press `Enter` to se
 | `Space` | Play or pause (also from an empty search box) |
 | `n` / `p` | Next or previous track |
 | `←` / `→` | Seek 10 seconds |
-| `-` / `+` | Volume |
+| `-` / `+` | Volume, shown as a circle that fills up |
 | `s` / `r` | Shuffle / cycle repeat |
 | `l` | Like or unlike the current track |
 | `o` | Open the selected playlist, album, or artist |
