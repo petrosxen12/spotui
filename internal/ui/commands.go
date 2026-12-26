@@ -27,6 +27,10 @@ var slashCommands = []slashCommand{
 	{name: "/local", usage: "/local use", description: "start and select the local player"},
 	{name: "/local", usage: "/local status", description: "show local-player status"},
 	{name: "/local", usage: "/local reset", description: "kill the current local player and clear runtime metadata"},
+	{name: "/playlists", usage: "/playlists", description: "browse your playlists"},
+	{name: "/liked", usage: "/liked", description: "browse your Liked Songs"},
+	{name: "/recent", usage: "/recent", description: "browse recently played tracks"},
+	{name: "/queue", usage: "/queue", description: "show what plays next"},
 	{name: "/next", usage: "/next", description: "skip to the next item"},
 	{name: "/prev", usage: "/prev", description: "go back to the previous item"},
 	{name: "/pause", usage: "/pause", description: "pause playback"},
@@ -121,6 +125,8 @@ func (m *model) runSlashCommand(raw string) tea.Cmd {
 			mode = parsed
 		}
 		return m.setRepeat(mode)
+	case "liked", "recent", "playlists", "queue":
+		return m.browseLibrary(app.BrowseKind(command))
 	case "devices":
 		return fetchDevicesCmd(m.service, true)
 	case "device":
@@ -148,15 +154,7 @@ func (m model) playFromLastResultsCmd(ref string) tea.Cmd {
 		if err != nil {
 			return actionMsg{text: err.Error(), err: err}
 		}
-		switch item.kind {
-		case "track":
-			return actionMsg{text: "Playing track: " + item.title, err: m.service.PlayTrack(context.Background(), item.uri)}
-		case "playlist":
-			return actionMsg{text: "Playing playlist: " + item.title, err: m.service.PlayPlaylist(context.Background(), item.uri)}
-		default:
-			err := fmt.Errorf("unsupported item type %q", item.kind)
-			return actionMsg{text: err.Error(), err: err}
-		}
+		return playItemCmd(m.service, item)()
 	}
 }
 
@@ -310,19 +308,4 @@ func bootAnimationCmd() tea.Cmd {
 	return tea.Tick(180*time.Millisecond, func(time.Time) tea.Msg {
 		return bootAnimationMsg{}
 	})
-}
-
-func playSelectionCmd(service app.PlayerService, item resultItem) tea.Cmd {
-	return func() tea.Msg {
-		var err error
-		switch item.kind {
-		case "track":
-			err = service.PlayTrack(context.Background(), item.uri)
-		case "playlist":
-			err = service.PlayPlaylist(context.Background(), item.uri)
-		default:
-			err = fmt.Errorf("unsupported selection type %q", item.kind)
-		}
-		return actionMsg{text: fmt.Sprintf("Playing %s: %s", item.kind, item.title), err: err}
-	}
 }

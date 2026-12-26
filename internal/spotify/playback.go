@@ -44,14 +44,7 @@ type AudioFeatures struct {
 }
 
 type QueueResponse struct {
-	CurrentlyPlaying QueueItem   `json:"currently_playing"`
-	Queue            []QueueItem `json:"queue"`
-}
-
-type QueueItem struct {
-	Name    string   `json:"name"`
-	URI     string   `json:"uri"`
-	Artists []Artist `json:"artists"`
+	Queue []Track `json:"queue"`
 }
 
 func (c *Client) GetPlaybackState(ctx context.Context) (*PlaybackState, error) {

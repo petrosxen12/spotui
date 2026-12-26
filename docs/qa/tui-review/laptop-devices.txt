@@ -20,5 +20,5 @@
                                                                                                             
                                                                                                             
  Selected device: MacBook Pro                                                                               
- / commands  ·  tab results  ·  ctrl+c quit                                                                 
+ ? help  ·  / commands  ·  ↓ results  ·  ctrl+c quit                                                        
                                                                                                             

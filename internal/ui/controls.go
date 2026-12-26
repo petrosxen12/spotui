@@ -34,6 +34,9 @@ var playbackKeys = []keyBinding{
 	{"s", "toggle shuffle"},
 	{"r", "cycle repeat: off, all, one"},
 	{"l", "like or unlike the current track"},
+	{"enter", "play the selected item"},
+	{"o", "open the selected playlist, album, or artist"},
+	{"a", "add the selected track to the queue"},
 	{"d", "show devices"},
 	{"/", "type a command"},
 	{"tab", "switch between search and results"},
@@ -140,6 +143,10 @@ func (m *model) handlePlaybackKey(key string) (tea.Cmd, bool) {
 		return toggleLikeCmd(m.service), true
 	case "d":
 		return fetchDevicesCmd(m.service, true), true
+	case "o":
+		return m.openSelection(), true
+	case "a":
+		return m.queueSelection(), true
 	}
 	return nil, false
 }

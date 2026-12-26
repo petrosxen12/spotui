@@ -63,10 +63,6 @@ func (s *shutdownOnlyService) ListDevices(context.Context) ([]app.Device, error)
 	return nil, nil
 }
 
-func (s *shutdownOnlyService) ListPlaylists(context.Context) ([]app.Playlist, error) {
-	return nil, nil
-}
-
 func (s *shutdownOnlyService) SetDeviceByID(context.Context, string) error {
 	return nil
 }

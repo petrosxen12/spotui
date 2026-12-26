@@ -629,6 +629,30 @@ func TestSelectingDeviceMovesPlayback(t *testing.T) {
 	}
 }
 
+func TestNormalizePlayableRef(t *testing.T) {
+	for ref, want := range map[string]string{
+		"abc":                 "spotify:track:abc",
+		"spotify:track:abc":   "spotify:track:abc",
+		"spotify:episode:abc": "",
+		"https://open.spotify.com/track/abc?si=x":        "spotify:track:abc",
+		"https://open.spotify.com/intl-de/track/abc":     "spotify:track:abc",
+		"https://open.spotify.com/playlist/abc?si=share": "",
+		"https://open.spotify.com/":                      "",
+	} {
+		got, err := normalizePlayableRef(ref, "track")
+		if got != want || (err != nil) != (want == "") {
+			t.Errorf("normalizePlayableRef(%q) = %q, %v; want %q", ref, got, err, want)
+		}
+	}
+}
+
+func TestMapItemsDropsUnavailableItems(t *testing.T) {
+	items := mapItems([]spotifyapi.Album{{}, {Name: "Discovery", URI: "spotify:album:1", ReleaseDate: "2001-03-12", Artists: []spotifyapi.Artist{{Name: "Daft Punk"}}}}, albumItem)
+	if len(items) != 1 || items[0].Subtitle != "Daft Punk · 2001" {
+		t.Fatalf("items = %+v", items)
+	}
+}
+
 type staticTokenSource struct{}
 
 func (staticTokenSource) ValidAccessToken(context.Context) (string, error) {

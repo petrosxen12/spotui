@@ -28,5 +28,5 @@
                                                                                                                         │  Drums of Death       
                                                                                                                         │  FKA twigs            
  Loaded 4 results for "fka twigs"                                                                                                               
- / commands  ·  tab search  ·  q quit                                                                                                           
+ ? help  ·  enter play  ·  o open  ·  a queue  ·  space pause  ·  tab search  ·  q quit                                                         
                                                                                                                                                 

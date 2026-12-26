@@ -19,7 +19,11 @@ const (
 	listModeDevices listMode = "devices"
 	listModeHelp    listMode = "help"
 	listModeDetails listMode = "details"
+	listModeBrowse  listMode = "browse"
 )
+
+// maxViewHistory bounds how far back esc can go.
+const maxViewHistory = 50
 
 type model struct {
 	service            app.PlayerService
@@ -57,6 +61,7 @@ type model struct {
 	deviceCacheReady   bool
 	deviceCacheBusy    bool
 	localPlayer        localPlayerStatus
+	browse             browseState
 	viewHistory        []viewState
 	pollFailures       int
 	// Actions refresh playback immediately, on top of the scheduled poll. Each completed
@@ -73,6 +78,8 @@ type model struct {
 }
 
 type viewState struct {
+	browse          browseState
+	listIndex       int
 	listItems       []list.Item
 	listMode        listMode
 	query           string
@@ -184,10 +191,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter":
 			switch selected := m.list.SelectedItem().(type) {
 			case resultItem:
-				m.lastAction = fmt.Sprintf("Playing %s: %s", selected.kind, selected.title)
-				return m, playSelectionCmd(m.service, selected)
+				return m, m.playSelected(selected)
 			case deviceItem:
-				m.lastAction = fmt.Sprintf("Selecting device: %s", selected.title)
+				m.setLastAction(fmt.Sprintf("Selecting device: %s", selected.title), false)
 				return m, selectDeviceByIDCmd(m.service, selected.id, selected.title)
 			}
 			return m, nil
@@ -208,7 +214,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toggleFocus()
 			return m, m.refreshSuggestions()
 		}
-		return m, cmd
+		return m, tea.Batch(cmd, m.loadMore())
+	case browseMsg:
+		return m, m.applyBrowse(msg)
 	case connectionMsg:
 		if msg.err != nil {
 			m.connected = false
@@ -572,7 +580,12 @@ func (m *model) storeDeviceCache(devices []app.Device) {
 }
 
 func (m *model) pushViewState() {
+	if len(m.viewHistory) == maxViewHistory {
+		m.viewHistory = m.viewHistory[1:]
+	}
 	snapshot := viewState{
+		browse:          m.browse,
+		listIndex:       m.list.Index(),
 		listItems:       append([]list.Item(nil), m.list.Items()...),
 		listMode:        m.listMode,
 		query:           m.query,
@@ -610,17 +623,17 @@ func (m *model) popViewState() bool {
 	m.lastResults = snapshot.lastResults
 	m.resultCount = snapshot.resultCount
 	m.list.SetItems(snapshot.listItems)
-	if snapshot.listMode == listModeSearch {
-		selectFirstResult(&m.list)
-	} else {
-		m.list.Select(0)
-	}
+	m.browse = snapshot.browse
+	m.browse.loading = false
+	m.list.Select(snapshot.listIndex)
 	m.input.SetValue(snapshot.inputValue)
 	m.lastAction = snapshot.lastAction
 	m.lastActionErr = snapshot.lastActionErr
 	m.lastActionUntil = snapshot.lastActionUntil
-	m.inputFocused = true
-	m.input.Focus()
+	if len(snapshot.listItems) == 0 {
+		m.inputFocused = true
+		m.input.Focus()
+	}
 	m.closeSuggestions()
 	return true
 }

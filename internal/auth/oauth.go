@@ -35,6 +35,9 @@ var scopes = []string{
 	"user-read-currently-playing",
 	"user-library-read",
 	"user-library-modify",
+	"user-read-recently-played",
+	"playlist-read-private",
+	"playlist-read-collaborative",
 }
 
 type Manager struct {

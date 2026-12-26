@@ -16,6 +16,8 @@ type Device struct {
 }
 
 type Artist struct {
+	ID   string `json:"id"`
+	URI  string `json:"uri"`
 	Name string `json:"name"`
 }
 
@@ -23,14 +25,11 @@ type Image struct {
 	URL string `json:"url"`
 }
 
-type SearchItem struct {
-	ID       string
-	Name     string
-	URI      string
-	Subtitle string
-}
-
+// SearchResults may contain zero-valued entries: Spotify returns null in place of items it
+// cannot serve.
 type SearchResults struct {
-	Tracks    []SearchItem
-	Playlists []SearchItem
+	Tracks    []Track
+	Albums    []Album
+	Artists   []Artist
+	Playlists []Playlist
 }

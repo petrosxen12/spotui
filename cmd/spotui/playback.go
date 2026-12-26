@@ -16,6 +16,10 @@ import (
 func newPlaybackCmds() []*cobra.Command {
 	return []*cobra.Command{
 		serviceCmd("status", "Show what is playing", cobra.NoArgs, runStatus),
+		serviceCmd("queue <spotify-track-id|link|uri|last-search-track-index>", "Add a track to the queue", cobra.ExactArgs(1),
+			func(ctx context.Context, service app.PlayerService, args []string) error {
+				return service.AddToQueue(ctx, args[0])
+			}),
 		serviceCmd("volume <0-100>", "Set the volume of the active device", cobra.ExactArgs(1),
 			func(ctx context.Context, service app.PlayerService, args []string) error {
 				percent, err := strconv.Atoi(strings.TrimSuffix(args[0], "%"))

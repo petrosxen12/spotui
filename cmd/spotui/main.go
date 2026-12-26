@@ -184,7 +184,7 @@ func newUseCmd() *cobra.Command {
 func newSearchCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "search <query>",
-		Short: "Search for tracks and playlists",
+		Short: "Search for tracks, albums, and playlists",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load()
@@ -205,7 +205,7 @@ func newPlayCmd() *cobra.Command {
 	}
 
 	playCmd.AddCommand(&cobra.Command{
-		Use:   "track <spotify-track-id|spotify-track-uri|last-search-track-index>",
+		Use:   "track <spotify-track-id|link|uri|last-search-track-index>",
 		Short: "Play a track",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -220,7 +220,7 @@ func newPlayCmd() *cobra.Command {
 	})
 
 	playCmd.AddCommand(&cobra.Command{
-		Use:   "playlist <spotify-playlist-id|spotify-playlist-uri|last-search-playlist-index>",
+		Use:   "playlist <spotify-playlist-id|link|uri|last-search-playlist-index>",
 		Short: "Play a playlist",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -233,6 +233,11 @@ func newPlayCmd() *cobra.Command {
 			})
 		},
 	})
+
+	playCmd.AddCommand(serviceCmd("album <spotify-album-id|link|uri|last-search-album-index>", "Play an album", cobra.ExactArgs(1),
+		func(ctx context.Context, service app.PlayerService, args []string) error {
+			return service.PlayAlbum(ctx, args[0])
+		}))
 
 	return playCmd
 }
@@ -439,24 +444,25 @@ func runSearch(ctx context.Context, service app.PlayerService, query string) err
 		return err
 	}
 
-	fmt.Printf("Tracks for %q:\n", query)
-	if len(results.Tracks) == 0 {
-		fmt.Println("  none")
-	} else {
-		for i, track := range results.Tracks {
-			fmt.Printf("  [%d] %s | %s | %s\n", i+1, track.URI, track.ID, track.Name)
+	for i, section := range []struct {
+		title string
+		items []app.SearchItem
+	}{{"Tracks", results.Tracks}, {"Albums", results.Albums}, {"Playlists", results.Playlists}} {
+		if i > 0 {
+			fmt.Println()
+		}
+		fmt.Printf("%s for %q:\n", section.title, query)
+		if len(section.items) == 0 {
+			fmt.Println("  none")
+		}
+		for i, item := range section.items {
+			name := item.Name
+			if item.Subtitle != "" {
+				name += " — " + item.Subtitle
+			}
+			fmt.Printf("  [%d] %s\t%s\n", i+1, name, item.URI)
 		}
 	}
-
-	fmt.Printf("Playlists for %q:\n", query)
-	if len(results.Playlists) == 0 {
-		fmt.Println("  none")
-	} else {
-		for i, playlist := range results.Playlists {
-			fmt.Printf("  [%d] %s | %s | %s\n", i+1, playlist.URI, playlist.ID, playlist.Name)
-		}
-	}
-
 	return nil
 }
 

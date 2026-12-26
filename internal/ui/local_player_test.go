@@ -59,10 +59,6 @@ func (reflectedLocalPlayerService) ListDevices(context.Context) ([]app.Device, e
 	return nil, nil
 }
 
-func (reflectedLocalPlayerService) ListPlaylists(context.Context) ([]app.Playlist, error) {
-	return nil, nil
-}
-
 func (reflectedLocalPlayerService) SetDeviceByID(context.Context, string) error {
 	return nil
 }

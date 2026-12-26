@@ -22,7 +22,43 @@ type SearchItem struct {
 
 type Results struct {
 	Tracks    []SearchItem
+	Albums    []SearchItem
+	Artists   []SearchItem
 	Playlists []SearchItem
+}
+
+// BrowseKind names a listing that can be opened.
+type BrowseKind string
+
+const (
+	BrowseLiked     BrowseKind = "liked"
+	BrowseRecent    BrowseKind = "recent"
+	BrowseQueue     BrowseKind = "queue"
+	BrowsePlaylists BrowseKind = "playlists"
+	BrowsePlaylist  BrowseKind = "playlist"
+	BrowseAlbum     BrowseKind = "album"
+	BrowseArtist    BrowseKind = "artist"
+)
+
+// BrowseRequest identifies a page of a listing. URI is set for playlists, albums, and artists.
+type BrowseRequest struct {
+	Kind   BrowseKind
+	URI    string
+	Offset int
+}
+
+// BrowsePage holds one page of items. NextOffset is 0 on the last page.
+type BrowsePage struct {
+	Items      []SearchItem
+	NextOffset int
+}
+
+// PlayRequest starts a context (album, artist, or playlist), optionally at TrackURI, or a
+// plain list of tracks when ContextURI is empty.
+type PlayRequest struct {
+	ContextURI string
+	TrackURI   string
+	TrackURIs  []string
 }
 
 type Device struct {
@@ -59,12 +95,6 @@ type LocalPlayerStatus struct {
 	Message        LocalPlayerMessage
 	ConfiguredName string
 	LogPath        string
-}
-
-type Playlist struct {
-	ID   string
-	Name string
-	URI  string
 }
 
 type PlaybackState struct {

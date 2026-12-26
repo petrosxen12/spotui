@@ -17,6 +17,7 @@ const (
 	KindRateLimited     Kind = "rate_limited"
 	KindNetworkFailure  Kind = "network_failure"
 	KindForbidden       Kind = "forbidden"
+	KindNotFound        Kind = "not_found"
 )
 
 type Error struct {

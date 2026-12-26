@@ -79,10 +79,6 @@ func (s stubPlayerService) ListDevices(ctx context.Context) ([]app.Device, error
 	return nil, nil
 }
 
-func (s stubPlayerService) ListPlaylists(context.Context) ([]app.Playlist, error) {
-	return nil, nil
-}
-
 func (s stubPlayerService) SetDeviceByID(context.Context, string) error {
 	return nil
 }
@@ -278,8 +274,8 @@ func TestBuildSuggestionsIncludesLikeCommand(t *testing.T) {
 	m := newModel(stubPlayerService{})
 
 	suggestions := m.buildSuggestions("/lik")
-	if len(suggestions) != 1 {
-		t.Fatalf("expected 1 like suggestion, got %d", len(suggestions))
+	if len(suggestions) != 2 {
+		t.Fatalf("expected /like and /liked, got %d", len(suggestions))
 	}
 	if suggestions[0].insertValue != "/like" {
 		t.Fatalf("unexpected like suggestion %q", suggestions[0].insertValue)

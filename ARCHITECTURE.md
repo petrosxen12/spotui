@@ -52,7 +52,7 @@ graph TD
 ### `internal/app`
 - Defines the `PlayerService` interface used by the CLI and TUI.
 - Owns application workflows:
-  - search
+  - search and library browsing, one page at a time
   - playback commands
   - playback-state aggregation
   - device selection by id or fuzzy name match
@@ -61,7 +61,7 @@ graph TD
 - Maps Spotify responses into app-facing types.
 - Owns lightweight state and caching:
   - last search is persisted in `config.json`
-  - playlist lists are cached in memory for 60 seconds
+  - the next queued track is cached until the track or device changes
   - last-used device metadata is persisted after selection, or when observed playback moves to another device
   - config writes re-read the file and change only their own fields, so the TUI does not revert CLI edits
 - Sends pause, resume, and skip to the active device, using the order below only when none is active.

@@ -34,6 +34,7 @@ type LastDevice struct {
 type LastSearch struct {
 	Query      string       `json:"query"`
 	Tracks     []SearchItem `json:"tracks"`
+	Albums     []SearchItem `json:"albums"`
 	Playlists  []SearchItem `json:"playlists"`
 	SearchedAt time.Time    `json:"searched_at"`
 }

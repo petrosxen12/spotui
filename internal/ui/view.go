@@ -299,6 +299,8 @@ func (m model) resultsPanel(width int, layout layoutMetrics) string {
 		header = "Devices"
 	case listModeHelp:
 		header = "Help"
+	case listModeBrowse:
+		header = m.browse.title
 	case listModeSearch:
 		if m.query != "" {
 			header = fmt.Sprintf("Results for %q", m.query)
@@ -312,12 +314,17 @@ func (m model) resultsPanel(width int, layout layoutMetrics) string {
 	countLabel := ""
 	switch m.listMode {
 	case listModeDevices:
-		countLabel = fmt.Sprintf("%d devices", m.resultCount)
+		countLabel = countOf(m.resultCount, "device")
 	case listModeHelp:
 		countLabel = fmt.Sprintf("%d shortcuts and commands", m.resultCount)
+	case listModeBrowse:
+		countLabel = countOf(m.resultCount, "item")
+		if m.browse.nextOffset > 0 {
+			countLabel = fmt.Sprintf("%d+ items", m.resultCount)
+		}
 	case listModeSearch:
 		if m.resultCount > 0 {
-			countLabel = fmt.Sprintf("%d items", m.resultCount)
+			countLabel = countOf(m.resultCount, "item")
 		} else if m.query != "" {
 			countLabel = "No results yet"
 		}
@@ -329,6 +336,8 @@ func (m model) resultsPanel(width int, layout layoutMetrics) string {
 			body = subtitleStyle.Render("Run /devices to refresh the available playback devices.")
 		case listModeHelp:
 			body = subtitleStyle.Render("Type /help to load the command list.")
+		case listModeBrowse:
+			body = subtitleStyle.Render("Nothing here yet.")
 		default:
 			body = m.emptyResultsView(width)
 		}
@@ -401,7 +410,7 @@ func (m model) footerPanel(width int, layout layoutMetrics) string {
 	if layout.footerShowHints && banner == "" {
 		hint := "? help  ·  / commands  ·  ↓ results  ·  ctrl+c quit"
 		if !m.inputFocused {
-			hint = "? help  ·  space play/pause  ·  n next  ·  tab search  ·  q quit"
+			hint = "? help  ·  enter play  ·  o open  ·  a queue  ·  space pause  ·  tab search  ·  q quit"
 		}
 		lines = append(lines, commandHintStyle.Render(truncateText(hint, width)))
 	}
@@ -416,6 +425,9 @@ func (m model) contextRailView(layout layoutMetrics) string {
 		lines = append(lines, subtitleStyle.Render("Browsing devices"))
 	case listModeHelp:
 		lines = append(lines, subtitleStyle.Render("Command reference"))
+	case listModeBrowse:
+		lines = append(lines, subtitleStyle.Render("Browsing"))
+		lines = append(lines, titleStyle.Render(truncateText(m.browse.title, layout.railWidth)))
 	default:
 		if m.query != "" {
 			lines = append(lines, subtitleStyle.Render("Search"))
@@ -640,4 +652,11 @@ func (m model) nowPlayingTitleStyle() lipgloss.Style {
 		return nowPlayingMutedStyle
 	}
 	return nowPlayingHeroStyle
+}
+
+func countOf(count int, noun string) string {
+	if count == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", count, noun)
 }

@@ -18,8 +18,9 @@ Raw terminal recordings: [spotui-demo.cast](./docs/screenshots/spotui-demo.cast)
 
 - CLI and TUI in one binary
 - Spotify Authorization Code with PKCE
-- Search tracks and playlists, with fuzzy matching for `/device` and `/play`
+- Search tracks, albums, artists, and playlists, with fuzzy matching for `/device` and `/play`
 - Playback keys for play/pause, skip, seek, volume, shuffle, repeat, and like
+- Browse your playlists, Liked Songs, recently played tracks, and queue
 - Device switching that moves the music with you
 - Optional managed local playback with `spotifyd`
 - Inline autocomplete and ghost completion
@@ -63,7 +64,9 @@ spotui --help              # full command reference
 spotui login               # log in again, or switch app with --client-id
 spotui devices
 spotui search "daft punk"
-spotui play track 3        # or a Spotify ID/URI, from search results
+spotui play track 3        # an index from the last search, or a Spotify link, URI, or ID
+spotui play album 1        # also: play playlist
+spotui queue 2             # add a track to the queue
 spotui use kitchen         # move playback to a device, by substring match
 spotui status              # what is playing
 spotui volume 40           # also: seek 1:30, shuffle on, repeat context
@@ -106,6 +109,8 @@ Run `spotui` for the interactive interface. Type a query and press `Enter` to se
 | `-` / `+` | Volume |
 | `s` / `r` | Shuffle / cycle repeat |
 | `l` | Like or unlike the current track |
+| `o` | Open the selected playlist, album, or artist |
+| `a` | Add the selected track to the queue |
 | `d` | Devices; `Enter` moves playback to the selected one |
 | `/` | Command, with `Tab` / `Shift+Tab` to cycle suggestions |
 | `Tab` | Switch between search and results |
@@ -116,6 +121,8 @@ Run `spotui` for the interactive interface. Type a query and press `Enter` to se
 Letter keys and arrows control playback when the results list is focused.
 
 Quitting the TUI also stops the managed local player, including one started with `spotui local start`.
+
+`/playlists`, `/liked`, `/recent`, and `/queue` open your library. Playing a track inside a listing continues with the ones after it.
 
 `/local` expands to local-player subcommands (`start`, `stop`, `use`, `status`, `reset`); `/device` uses known Spotify devices; `/play` uses the latest search results.
 
@@ -151,6 +158,10 @@ export SPOTUI_REDIRECT_URI=http://127.0.0.1:8888/callback
 **Linux audio backend issues** — on PipeWire, prefer an upstream `spotifyd` full build with `backend = "pulseaudio"`, and avoid forcing `audio_device`. PortAudio-specific device errors are usually a `spotifyd` build issue, not `spotui`.
 
 **Login expired** — run `spotui login`. Spotify ends every login after about six months, so this is expected occasionally.
+
+**"Needs more Spotify permissions"** — a newer version added features your login does not cover. Run `spotui login`.
+
+**A playlist will not open** — Spotify does not let apps list its own editorial playlists. They still play with `Enter`.
 
 **Premium required** — playback control requires Spotify Premium.
 
