@@ -4,7 +4,7 @@
 `spotui` has two front ends:
 
 - a Cobra CLI in `cmd/spotui`
-- a Bubble Tea TUI launched by `spotui tui`
+- a Bubble Tea TUI launched by running `spotui`
 
 Both use the same service layer in `internal/app`. That layer owns playback workflows, device selection, search-result resolution, and local-player orchestration.
 
@@ -48,6 +48,9 @@ graph TD
 - Loads config, constructs `app.PlayerService`, and prints results.
 - Exposes login, search, playback, device-selection, and local-player commands.
 - Does not call `internal/spotify` directly.
+
+### `cmd/spotui-demo`
+Runs the real TUI against an in-memory stand-in for Spotify with an invented library, to record the README demo without an account. It is not part of releases.
 
 ### `internal/app`
 - Defines the `PlayerService` interface used by the CLI and TUI.
