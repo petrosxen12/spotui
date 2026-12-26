@@ -10,6 +10,9 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    with:
+      # Pull requests also test macOS. A shortage of macOS runners must not hold up a release.
+      os: '["ubuntu-latest"]'
     permissions:
       contents: read
 
