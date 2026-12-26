@@ -82,7 +82,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		return fmt.Errorf("read Spotify response: %w", err)
 	}
 	if resp.StatusCode >= 400 {
-		return classifyError(resp.StatusCode, resp.Header, respBody)
+		return classifyError(path, resp.StatusCode, resp.Header, respBody)
 	}
 	if out == nil || len(strings.TrimSpace(string(respBody))) == 0 {
 		return nil
@@ -94,7 +94,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	return nil
 }
 
-func classifyError(status int, header http.Header, body []byte) error {
+func classifyError(path string, status int, header http.Header, body []byte) error {
 	var payload struct {
 		Error struct {
 			Status  int    `json:"status"`
@@ -116,8 +116,17 @@ func classifyError(status int, header http.Header, body []byte) error {
 		if strings.Contains(strings.ToLower(message), "premium") {
 			return spoterr.New(spoterr.KindPremiumRequired, "Spotify Premium is required for playback control")
 		}
+		if strings.Contains(strings.ToLower(message), "scope") {
+			return spoterr.New(spoterr.KindForbidden, "spotui needs more Spotify permissions for this; run `spotui login` again")
+		}
+		if strings.Contains(strings.ToLower(message), "restriction violated") {
+			return spoterr.New(spoterr.KindRestricted, "the player refused that; it may not be possible right now, such as going back when there is no previous track")
+		}
 		return spoterr.New(spoterr.KindForbidden, fmt.Sprintf("Spotify denied the request: %s", message))
 	case http.StatusNotFound:
+		if !strings.HasPrefix(path, "/me/player") {
+			return spoterr.New(spoterr.KindNotFound, "Spotify could not find that item")
+		}
 		return spoterr.New(spoterr.KindNoActiveDevice, "no active playback device found; start Spotify on a device or select one with `spotui use`")
 	case http.StatusTooManyRequests:
 		err := spoterr.New(spoterr.KindRateLimited, "Spotify rate limited the request")

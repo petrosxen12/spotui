@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -568,6 +569,123 @@ func newPollingTestService(t *testing.T) *Service {
 	t.Cleanup(server.Close)
 	t.Cleanup(rewriteSpotifyAPI(t, server.URL))
 	return &Service{cfg: cfg, client: spotifyapi.NewClient(cfg, staticTokenSource{}), local: stubLocalPlayerManager{}}
+}
+
+func TestPauseTargetsActiveDeviceThenFallsBackToPreferred(t *testing.T) {
+	for _, active := range []bool{true, false} {
+		cfg := testConfig(t)
+		cfg.PreferredDeviceID = "preferred"
+		var targets []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/me/player/devices" {
+				writeJSON(t, w, map[string]any{"devices": []map[string]any{{"id": "preferred", "name": "Desk"}}})
+				return
+			}
+			target := r.URL.Query().Get("device_id")
+			targets = append(targets, target)
+			if target == "" && !active {
+				http.NotFound(w, r)
+			}
+		}))
+		restore := rewriteSpotifyAPI(t, server.URL)
+		service := &Service{cfg: cfg, client: spotifyapi.NewClient(cfg, staticTokenSource{}), local: stubLocalPlayerManager{}}
+		err := service.Pause(context.Background())
+		restore()
+		server.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]string{true: "", false: ",preferred"}[active]; strings.Join(targets, ",") != want {
+			t.Errorf("active=%v: targets = %q, want %q", active, targets, want)
+		}
+	}
+}
+
+func TestSelectingDeviceMovesPlayback(t *testing.T) {
+	cfg := testConfig(t)
+	var transferred []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			var body struct {
+				DeviceIDs []string `json:"device_ids"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			transferred = body.DeviceIDs
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(t, w, map[string]any{"devices": []map[string]any{{"id": "k", "name": "Kitchen"}}})
+	}))
+	defer server.Close()
+	defer rewriteSpotifyAPI(t, server.URL)()
+	service := &Service{cfg: cfg, client: spotifyapi.NewClient(cfg, staticTokenSource{}), local: stubLocalPlayerManager{}}
+
+	if _, err := service.SetDeviceByName(context.Background(), "kit"); err != nil {
+		t.Fatal(err)
+	}
+	if len(transferred) != 1 || transferred[0] != "k" || cfg.PreferredDeviceID != "k" {
+		t.Fatalf("transferred = %v, preferred = %q; want k", transferred, cfg.PreferredDeviceID)
+	}
+}
+
+func TestNormalizePlayableRef(t *testing.T) {
+	for ref, want := range map[string]string{
+		"abc":                 "spotify:track:abc",
+		"spotify:track:abc":   "spotify:track:abc",
+		"spotify:episode:abc": "",
+		"https://open.spotify.com/track/abc?si=x":        "spotify:track:abc",
+		"https://open.spotify.com/intl-de/track/abc":     "spotify:track:abc",
+		"https://open.spotify.com/playlist/abc?si=share": "",
+		"https://open.spotify.com/":                      "",
+	} {
+		got, err := normalizePlayableRef(ref, "track")
+		if got != want || (err != nil) != (want == "") {
+			t.Errorf("normalizePlayableRef(%q) = %q, %v; want %q", ref, got, err, want)
+		}
+	}
+}
+
+func TestMapItemsDropsUnavailableItems(t *testing.T) {
+	items := mapItems([]spotifyapi.Album{{}, {Name: "Discovery", URI: "spotify:album:1", ReleaseDate: "2001-03-12", Artists: []spotifyapi.Artist{{Name: "Daft Punk"}}}}, albumItem)
+	if len(items) != 1 || items[0].Subtitle != "Daft Punk · 2001" {
+		t.Fatalf("items = %+v", items)
+	}
+}
+
+// spotifyd rejects plain track lists, so the track is played from within its album.
+func TestPlayFallsBackToAlbumWhenPlayerRejectsTrackList(t *testing.T) {
+	cfg := testConfig(t)
+	var plays []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/devices"):
+			_, _ = io.WriteString(w, `{"devices":[{"id":"d","name":"spotui","is_active":true}]}`)
+		case strings.HasSuffix(r.URL.Path, "/tracks/t1"):
+			_, _ = io.WriteString(w, `{"uri":"spotify:track:t1","album":{"uri":"spotify:album:a1"}}`)
+		default:
+			body, _ := io.ReadAll(r.Body)
+			plays = append(plays, string(body))
+			if strings.Contains(string(body), "uris") {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, `{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}`)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer server.Close()
+	defer rewriteSpotifyAPI(t, server.URL)()
+	service := &Service{cfg: cfg, client: spotifyapi.NewClient(cfg, staticTokenSource{}), local: stubLocalPlayerManager{}}
+
+	if err := service.PlayTrack(context.Background(), "t1"); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"context_uri":"spotify:album:a1","offset":{"uri":"spotify:track:t1"}}`
+	if len(plays) != 2 || plays[1] != want {
+		t.Fatalf("plays = %v, want the second to be %s", plays, want)
+	}
 }
 
 type staticTokenSource struct{}

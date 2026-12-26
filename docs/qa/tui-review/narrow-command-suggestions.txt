@@ -2,11 +2,12 @@
 Nothing playing                                       
 ─────────────  0:00 / 0:00                            
 ┌──────────────────────────────────────────────────┐  
-│   /local start  start the lightweight local pla… │  
-│ › /local use  start and select the local player  │  
+│   /local start  start the local player           │  
+│ › /local stop  stop the local player             │  
+│   /local use  start and select the local player  │  
 │   /local status  show local-player status        │  
-│   /local reset  clear runtime metadata           │  
+│   /local reset  stop it and clear saved state    │  
 │ › /local                                         │  
 └──────────────────────────────────────────────────┘  
 Local player unavailable: spotifyd binary not found   
-Local player: unavailable  ·  spotifyd binary not fou…
+                                                      

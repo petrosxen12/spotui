@@ -9,6 +9,7 @@ import (
 )
 
 type shutdownOnlyService struct {
+	app.PlayerService
 	stopCalls int
 	stopErr   error
 	stopCtx   context.Context
@@ -59,10 +60,6 @@ func (s *shutdownOnlyService) ToggleLike(context.Context) (bool, error) {
 }
 
 func (s *shutdownOnlyService) ListDevices(context.Context) ([]app.Device, error) {
-	return nil, nil
-}
-
-func (s *shutdownOnlyService) ListPlaylists(context.Context) ([]app.Playlist, error) {
 	return nil, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,8 +18,6 @@ import (
 	"github.com/sahilm/fuzzy"
 )
 
-const playlistCacheTTL = 60 * time.Second
-
 // localPlayerDeviceTimeout bounds how long we wait for a freshly started spotifyd to show
 // up in Spotify's device list. This is a separate, slower-moving REST endpoint from the
 // realtime Spotify Connect protocol spotifyd itself uses to authenticate, and in practice
@@ -30,15 +29,22 @@ type PlayerService interface {
 	Search(ctx context.Context, query string) (Results, error)
 	PlayTrack(ctx context.Context, ref string) error
 	PlayPlaylist(ctx context.Context, ref string) error
+	PlayAlbum(ctx context.Context, ref string) error
+	Play(ctx context.Context, request PlayRequest) error
 	Pause(ctx context.Context) error
 	Resume(ctx context.Context) error
 	Next(ctx context.Context) error
 	Prev(ctx context.Context) error
+	SetVolume(ctx context.Context, percent int) error
+	Seek(ctx context.Context, position time.Duration) error
+	SetShuffle(ctx context.Context, enabled bool) error
+	SetRepeat(ctx context.Context, mode RepeatMode) error
 	GetPlaybackState(ctx context.Context) (PlaybackState, error)
 	GetCurrentTrackDetails(ctx context.Context) (TrackDetails, error)
 	ToggleLike(ctx context.Context) (bool, error)
 	ListDevices(ctx context.Context) ([]Device, error)
-	ListPlaylists(ctx context.Context) ([]Playlist, error)
+	Browse(ctx context.Context, request BrowseRequest) (BrowsePage, error)
+	AddToQueue(ctx context.Context, ref string) error
 	SetDeviceByID(ctx context.Context, id string) error
 	SetDeviceByName(ctx context.Context, substring string) (Device, error)
 	LocalPlayerStatus(ctx context.Context) (LocalPlayerStatus, error)
@@ -62,14 +68,12 @@ type Service struct {
 	local   localPlayerManager
 
 	// saveMu serializes config.json read-modify-write cycles; mu guards cfg and the caches.
-	saveMu            sync.Mutex
-	mu                sync.RWMutex
-	lastSearch        Results
-	lastSearchLoaded  bool
-	playlistCache     []Playlist
-	playlistCacheTime time.Time
-	queueCache        queueCache
-	queueRetryAt      time.Time
+	saveMu           sync.Mutex
+	mu               sync.RWMutex
+	lastSearch       Results
+	lastSearchLoaded bool
+	queueCache       queueCache
+	queueRetryAt     time.Time
 }
 
 type queueCache struct {
@@ -100,7 +104,7 @@ func NewPlayerService(cfg *config.Config) (*Service, error) {
 		return nil, err
 	}
 	svc.local = local
-	if len(cfg.LastSearch.Tracks) > 0 || len(cfg.LastSearch.Playlists) > 0 {
+	if len(cfg.LastSearch.Tracks) > 0 || len(cfg.LastSearch.Albums) > 0 || len(cfg.LastSearch.Playlists) > 0 {
 		svc.lastSearch = resultsFromConfig(cfg.LastSearch)
 		svc.lastSearchLoaded = true
 	}
@@ -135,6 +139,7 @@ func (s *Service) Search(ctx context.Context, query string) (Results, error) {
 	lastSearch := config.LastSearch{
 		Query:      query,
 		Tracks:     searchItemsToConfig(mapped.Tracks),
+		Albums:     searchItemsToConfig(mapped.Albums),
 		Playlists:  searchItemsToConfig(mapped.Playlists),
 		SearchedAt: time.Now().UTC(),
 	}
@@ -146,85 +151,187 @@ func (s *Service) Search(ctx context.Context, query string) (Results, error) {
 }
 
 func (s *Service) PlayTrack(ctx context.Context, ref string) error {
-	deviceID, err := s.resolvePlaybackDevice(ctx)
+	uri, err := s.resolveRef(ref, "track")
 	if err != nil {
 		return err
 	}
-
-	uri, err := s.resolveTrackRef(ref)
-	if err != nil {
-		return err
-	}
-	if err := s.client.PlayTrack(ctx, deviceID, uri); err != nil {
-		return err
-	}
-	s.invalidateQueueCache()
-	return nil
+	return s.Play(ctx, PlayRequest{TrackURIs: []string{uri}})
 }
 
 func (s *Service) PlayPlaylist(ctx context.Context, ref string) error {
+	return s.playContextRef(ctx, ref, "playlist")
+}
+
+func (s *Service) PlayAlbum(ctx context.Context, ref string) error {
+	return s.playContextRef(ctx, ref, "album")
+}
+
+func (s *Service) playContextRef(ctx context.Context, ref string, kind string) error {
+	uri, err := s.resolveRef(ref, kind)
+	if err != nil {
+		return err
+	}
+	return s.Play(ctx, PlayRequest{ContextURI: uri})
+}
+
+func (s *Service) Play(ctx context.Context, request PlayRequest) error {
+	if request.ContextURI == "" && len(request.TrackURIs) == 0 {
+		return errors.New("nothing to play")
+	}
 	deviceID, err := s.resolvePlaybackDevice(ctx)
 	if err != nil {
 		return err
 	}
-
-	uri, err := s.resolvePlaylistRef(ref)
-	if err != nil {
-		return err
+	if request.ContextURI != "" {
+		err = s.client.PlayContext(ctx, deviceID, request.ContextURI, request.TrackURI)
+	} else {
+		err = s.playTracks(ctx, deviceID, request.TrackURIs)
 	}
-	if err := s.client.PlayPlaylist(ctx, deviceID, uri); err != nil {
+	if err != nil {
 		return err
 	}
 	s.invalidateQueueCache()
 	return nil
 }
 
-func (s *Service) Pause(ctx context.Context) error {
-	deviceID, err := s.resolvePlaybackDevice(ctx)
+// playTracks plays a plain list of tracks. Players built on librespot, including spotifyd
+// 0.4.2, reject those (https://github.com/librespot-org/librespot/pull/1870), so when that
+// happens the first track is played from within its album instead.
+func (s *Service) playTracks(ctx context.Context, deviceID string, uris []string) error {
+	err := s.client.PlayTracks(ctx, deviceID, uris)
+	id, isTrack := strings.CutPrefix(uris[0], "spotify:track:")
+	if spoterr.KindOf(err) != spoterr.KindRestricted || !isTrack {
+		return err
+	}
+	track, lookupErr := s.client.Track(ctx, id)
+	if lookupErr != nil || track.Album.URI == "" {
+		return err
+	}
+	return s.client.PlayContext(ctx, deviceID, track.Album.URI, uris[0])
+}
+
+func (s *Service) AddToQueue(ctx context.Context, ref string) error {
+	uri, err := s.resolveRef(ref, "track")
 	if err != nil {
 		return err
 	}
-	if err := s.client.Pause(ctx, deviceID); err != nil {
+	return s.control(ctx, func(ctx context.Context, deviceID string) error {
+		return s.client.AddToQueue(ctx, deviceID, uri)
+	})
+}
+
+func (s *Service) Browse(ctx context.Context, request BrowseRequest) (BrowsePage, error) {
+	id := request.URI[strings.LastIndex(request.URI, ":")+1:]
+	switch request.Kind {
+	case BrowseLiked:
+		return browsePage(trackItem)(s.client.SavedTracks(ctx, request.Offset))
+	case BrowseRecent:
+		return browsePage(trackItem)(s.client.RecentTracks(ctx))
+	case BrowsePlaylists:
+		return browsePage(playlistItem)(s.client.Playlists(ctx, request.Offset))
+	case BrowseAlbum:
+		return browsePage(trackItem)(s.client.AlbumTracks(ctx, id, request.Offset))
+	case BrowseArtist:
+		return browsePage(albumItem)(s.client.ArtistAlbums(ctx, id, request.Offset))
+	case BrowsePlaylist:
+		page, err := browsePage(trackItem)(s.client.PlaylistTracks(ctx, id, request.Offset))
+		if kind := spoterr.KindOf(err); kind == spoterr.KindNotFound {
+			err = spoterr.New(kind, "Spotify does not let apps list this playlist, but you can still play it")
+		}
+		return page, err
+	case BrowseQueue:
+		queue, err := s.client.GetQueue(ctx)
+		if err != nil {
+			return BrowsePage{}, err
+		}
+		return BrowsePage{Items: mapItems(queue.Queue, trackItem)}, nil
+	default:
+		return BrowsePage{}, fmt.Errorf("unknown listing %q", request.Kind)
+	}
+}
+
+func browsePage[T any](convert func(T) SearchItem) func(spotifyapi.Page[T], error) (BrowsePage, error) {
+	return func(page spotifyapi.Page[T], err error) (BrowsePage, error) {
+		if err != nil {
+			return BrowsePage{}, err
+		}
+		return BrowsePage{Items: mapItems(page.Items, convert), NextOffset: page.NextOffset}, nil
+	}
+}
+
+// mapItems converts API items, dropping the empty ones that stand in for unavailable content.
+func mapItems[T any](items []T, convert func(T) SearchItem) []SearchItem {
+	mapped := make([]SearchItem, 0, len(items))
+	for _, item := range items {
+		if converted := convert(item); converted.URI != "" {
+			mapped = append(mapped, converted)
+		}
+	}
+	return mapped
+}
+
+func trackItem(track spotifyapi.Track) SearchItem {
+	return SearchItem{ID: track.ID, Name: track.Name, URI: track.URI, Subtitle: strings.Join(artistNames(track.Artists), ", "), Kind: "track"}
+}
+
+func albumItem(album spotifyapi.Album) SearchItem {
+	subtitle := strings.Join(artistNames(album.Artists), ", ")
+	if year, _, _ := strings.Cut(album.ReleaseDate, "-"); year != "" {
+		subtitle += " · " + year
+	}
+	return SearchItem{ID: album.ID, Name: album.Name, URI: album.URI, Subtitle: subtitle, Kind: "album"}
+}
+
+func artistItem(artist spotifyapi.Artist) SearchItem {
+	return SearchItem{ID: artist.ID, Name: artist.Name, URI: artist.URI, Kind: "artist"}
+}
+
+func playlistItem(playlist spotifyapi.Playlist) SearchItem {
+	return SearchItem{ID: playlist.ID, Name: playlist.Name, URI: playlist.URI, Subtitle: playlist.Owner.DisplayName, Kind: "playlist"}
+}
+
+// control runs a transport command on the active device, falling back to the preferred
+// one when Spotify reports that nothing is active.
+func (s *Service) control(ctx context.Context, run func(ctx context.Context, deviceID string) error) error {
+	err := run(ctx, "")
+	if spoterr.KindOf(err) == spoterr.KindNoActiveDevice {
+		deviceID, resolveErr := s.resolvePlaybackDevice(ctx)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		err = run(ctx, deviceID)
+	}
+	if err != nil {
 		return err
 	}
 	s.invalidateQueueCache()
 	return nil
 }
 
-func (s *Service) Resume(ctx context.Context) error {
-	deviceID, err := s.resolvePlaybackDevice(ctx)
-	if err != nil {
-		return err
+func (s *Service) Pause(ctx context.Context) error  { return s.control(ctx, s.client.Pause) }
+func (s *Service) Resume(ctx context.Context) error { return s.control(ctx, s.client.Resume) }
+func (s *Service) Next(ctx context.Context) error   { return s.control(ctx, s.client.Next) }
+func (s *Service) Prev(ctx context.Context) error   { return s.control(ctx, s.client.Previous) }
+
+func (s *Service) SetVolume(ctx context.Context, percent int) error {
+	if percent < 0 || percent > 100 {
+		return errors.New("volume must be between 0 and 100")
 	}
-	if err := s.client.Resume(ctx, deviceID); err != nil {
-		return err
-	}
-	s.invalidateQueueCache()
-	return nil
+	return s.client.SetVolume(ctx, percent)
 }
 
-func (s *Service) Next(ctx context.Context) error {
-	deviceID, err := s.resolvePlaybackDevice(ctx)
-	if err != nil {
-		return err
-	}
-	if err := s.client.Next(ctx, deviceID); err != nil {
-		return err
-	}
-	s.invalidateQueueCache()
-	return nil
+func (s *Service) Seek(ctx context.Context, position time.Duration) error {
+	return s.client.Seek(ctx, max(0, position))
 }
 
-func (s *Service) Prev(ctx context.Context) error {
-	deviceID, err := s.resolvePlaybackDevice(ctx)
-	if err != nil {
-		return err
-	}
-	if err := s.client.Previous(ctx, deviceID); err != nil {
-		return err
-	}
-	s.invalidateQueueCache()
-	return nil
+func (s *Service) SetShuffle(ctx context.Context, enabled bool) error {
+	defer s.invalidateQueueCache()
+	return s.client.SetShuffle(ctx, enabled)
+}
+
+func (s *Service) SetRepeat(ctx context.Context, mode RepeatMode) error {
+	defer s.invalidateQueueCache()
+	return s.client.SetRepeat(ctx, string(mode))
 }
 
 func (s *Service) GetPlaybackState(ctx context.Context) (PlaybackState, error) {
@@ -248,6 +355,12 @@ func (s *Service) GetPlaybackState(ctx context.Context) (PlaybackState, error) {
 		ItemURI:          state.Item.URI,
 		ContextURI:       state.Context.URI,
 		CurrentlyPlaying: state.CurrentlyPlayingType,
+		Shuffle:          state.ShuffleState,
+		Repeat:           RepeatMode(state.RepeatState),
+	}
+	if state.Device.SupportsVolume && state.Device.VolumePercent != nil {
+		playback.HasVolume = true
+		playback.Volume = *state.Device.VolumePercent
 	}
 
 	if nextItemName, nextArtistName, ok := s.getCachedQueue(playback.ItemURI, playback.Device.ID); ok {
@@ -379,37 +492,6 @@ func (s *Service) ListDevices(ctx context.Context) ([]Device, error) {
 	return mapDevices(devices), nil
 }
 
-func (s *Service) ListPlaylists(ctx context.Context) ([]Playlist, error) {
-	s.mu.RLock()
-	if time.Since(s.playlistCacheTime) < playlistCacheTTL && s.playlistCache != nil {
-		cached := append([]Playlist(nil), s.playlistCache...)
-		s.mu.RUnlock()
-		return cached, nil
-	}
-	s.mu.RUnlock()
-
-	playlists, err := s.client.ListPlaylists(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	mapped := make([]Playlist, 0, len(playlists))
-	for _, playlist := range playlists {
-		mapped = append(mapped, Playlist{
-			ID:   playlist.ID,
-			Name: playlist.Name,
-			URI:  playlist.URI,
-		})
-	}
-
-	s.mu.Lock()
-	s.playlistCache = append([]Playlist(nil), mapped...)
-	s.playlistCacheTime = time.Now()
-	s.mu.Unlock()
-
-	return mapped, nil
-}
-
 func (s *Service) SetDeviceByID(ctx context.Context, id string) error {
 	devices, err := s.ListDevices(ctx)
 	if err != nil {
@@ -418,7 +500,7 @@ func (s *Service) SetDeviceByID(ctx context.Context, id string) error {
 
 	for _, device := range devices {
 		if device.ID == id {
-			return s.selectDevice(device)
+			return s.selectAndTransfer(ctx, device)
 		}
 	}
 
@@ -436,7 +518,7 @@ func (s *Service) SetDeviceByName(ctx context.Context, substring string) (Device
 		return Device{}, err
 	}
 
-	return match, s.selectDevice(match)
+	return match, s.selectAndTransfer(ctx, match)
 }
 
 func (s *Service) LocalPlayerStatus(ctx context.Context) (LocalPlayerStatus, error) {
@@ -446,6 +528,7 @@ func (s *Service) LocalPlayerStatus(ctx context.Context) (LocalPlayerStatus, err
 	}
 
 	appStatus := LocalPlayerStatus{
+		Unsupported:    !spotifyd.Supported,
 		Enabled:        s.cfg.LocalPlayer.Enabled,
 		Binary:         LocalPlayerBinary{Available: status.BinaryAvailable},
 		Process:        LocalPlayerProcess{State: string(status.ProcessState)},
@@ -488,14 +571,15 @@ func (s *Service) UseLocalPlayer(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if status.Device.ID != "" {
-		return s.selectDevice(Device{
-			ID:   status.Device.ID,
-			Name: status.Device.Name,
-			Type: "Computer",
-		})
+	if status.Device.ID == "" {
+		if err := s.StartLocalPlayer(ctx); err != nil {
+			return err
+		}
+	} else if err := s.selectDevice(Device{ID: status.Device.ID, Name: status.Device.Name, Type: "Computer"}); err != nil {
+		return err
 	}
-	return s.StartLocalPlayer(ctx)
+	preferredID, _ := s.devicePreferences()
+	return s.transfer(ctx, preferredID)
 }
 
 func (s *Service) ResetLocalPlayer(ctx context.Context) error {
@@ -540,32 +624,21 @@ func (s *Service) resolvePlaybackDevice(ctx context.Context) (string, error) {
 	return "", s.noDeviceError(ctx)
 }
 
-func (s *Service) resolveTrackRef(ref string) (string, error) {
-	if idx, err := strconv.Atoi(ref); err == nil {
-		results := s.lastSearchResults()
-		if idx <= 0 || idx > len(results.Tracks) {
-			return "", fmt.Errorf("track index %d is out of range for the last search", idx)
-		}
-		if results.Tracks[idx-1].URI == "" {
-			return "", fmt.Errorf("track %d is not available; run the search again", idx)
-		}
-		return results.Tracks[idx-1].URI, nil
+// resolveRef turns a last-search index, Spotify ID, URI, or open.spotify.com link into a URI.
+func (s *Service) resolveRef(ref string, kind string) (string, error) {
+	idx, err := strconv.Atoi(ref)
+	if err != nil {
+		return normalizePlayableRef(ref, kind)
 	}
-	return normalizePlayableRef(ref, "track"), nil
-}
-
-func (s *Service) resolvePlaylistRef(ref string) (string, error) {
-	if idx, err := strconv.Atoi(ref); err == nil {
-		results := s.lastSearchResults()
-		if idx <= 0 || idx > len(results.Playlists) {
-			return "", fmt.Errorf("playlist index %d is out of range for the last search", idx)
-		}
-		if results.Playlists[idx-1].URI == "" {
-			return "", fmt.Errorf("playlist %d is not available; run the search again", idx)
-		}
-		return results.Playlists[idx-1].URI, nil
+	results := s.lastSearchResults()
+	items := map[string][]SearchItem{"track": results.Tracks, "album": results.Albums, "playlist": results.Playlists}[kind]
+	if idx <= 0 || idx > len(items) {
+		return "", fmt.Errorf("%s index %d is out of range for the last search", kind, idx)
 	}
-	return normalizePlayableRef(ref, "playlist"), nil
+	if items[idx-1].URI == "" {
+		return "", fmt.Errorf("%s %d is not available; run the search again", kind, idx)
+	}
+	return items[idx-1].URI, nil
 }
 
 func (s *Service) lastSearchResults() Results {
@@ -578,11 +651,23 @@ func (s *Service) lastSearchResults() Results {
 	return resultsFromConfig(s.cfg.LastSearch)
 }
 
-func normalizePlayableRef(ref string, kind string) string {
-	if strings.HasPrefix(ref, "spotify:") {
-		return ref
+func normalizePlayableRef(ref string, kind string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if link, err := url.Parse(ref); err == nil && link.Host == "open.spotify.com" {
+		// Links look like /track/ID, optionally behind a locale such as /intl-de.
+		parts := strings.Split(strings.Trim(link.Path, "/"), "/")
+		if len(parts) < 2 {
+			return "", fmt.Errorf("unrecognized Spotify link")
+		}
+		ref = "spotify:" + strings.Join(parts[len(parts)-2:], ":")
 	}
-	return fmt.Sprintf("spotify:%s:%s", kind, ref)
+	if !strings.HasPrefix(ref, "spotify:") {
+		return fmt.Sprintf("spotify:%s:%s", kind, ref), nil
+	}
+	if !strings.HasPrefix(ref, "spotify:"+kind+":") {
+		return "", fmt.Errorf("%s is not a %s", ref, kind)
+	}
+	return ref, nil
 }
 
 func mapResults(results *spotifyapi.SearchResults) Results {
@@ -590,8 +675,10 @@ func mapResults(results *spotifyapi.SearchResults) Results {
 		return Results{}
 	}
 	return Results{
-		Tracks:    searchItemsFromSpotify(results.Tracks, "track"),
-		Playlists: searchItemsFromSpotify(results.Playlists, "playlist"),
+		Tracks:    mapItems(results.Tracks, trackItem),
+		Albums:    mapItems(results.Albums, albumItem),
+		Artists:   mapItems(results.Artists, artistItem),
+		Playlists: mapItems(results.Playlists, playlistItem),
 	}
 }
 
@@ -611,6 +698,7 @@ func mapDevices(devices []spotifyapi.Device) []Device {
 func resultsFromConfig(last config.LastSearch) Results {
 	return Results{
 		Tracks:    searchItemsFromConfig(last.Tracks),
+		Albums:    searchItemsFromConfig(last.Albums),
 		Playlists: searchItemsFromConfig(last.Playlists),
 	}
 }
@@ -622,20 +710,6 @@ func searchItemsFromConfig(items []config.SearchItem) []SearchItem {
 			ID:   item.ID,
 			Name: item.Name,
 			URI:  item.URI,
-		})
-	}
-	return mapped
-}
-
-func searchItemsFromSpotify(items []spotifyapi.SearchItem, kind string) []SearchItem {
-	mapped := make([]SearchItem, 0, len(items))
-	for _, item := range items {
-		mapped = append(mapped, SearchItem{
-			ID:       item.ID,
-			Name:     item.Name,
-			URI:      item.URI,
-			Subtitle: item.Subtitle,
-			Kind:     kind,
 		})
 	}
 	return mapped
@@ -703,6 +777,27 @@ func (s *Service) selectDevice(device Device) error {
 	})
 }
 
+func (s *Service) selectAndTransfer(ctx context.Context, device Device) error {
+	if err := s.selectDevice(device); err != nil {
+		return err
+	}
+	if device.IsActive {
+		return nil
+	}
+	return s.transfer(ctx, device.ID)
+}
+
+// transfer moves playback to a device that has already been saved as preferred. Spotify
+// answers "no active device" when there is no session to move, which is fine: the next
+// play command starts on the preferred device.
+func (s *Service) transfer(ctx context.Context, deviceID string) error {
+	err := s.client.Transfer(ctx, deviceID)
+	if err == nil || spoterr.KindOf(err) == spoterr.KindNoActiveDevice {
+		return nil
+	}
+	return fmt.Errorf("device saved, but playback could not move to it: %w", err)
+}
+
 // observeDevice records the device seen while polling. It runs every couple of seconds,
 // so it only touches the disk when the device actually changes.
 func (s *Service) observeDevice(device Device) {
@@ -767,6 +862,9 @@ func (s *Service) invalidateQueueCache() {
 }
 
 func (s *Service) noDeviceError(ctx context.Context) error {
+	if !spotifyd.Supported {
+		return spoterr.New(spoterr.KindNoActiveDevice, "no available Spotify devices; open Spotify on desktop, mobile, or web")
+	}
 	status, err := s.LocalPlayerStatus(ctx)
 	if err == nil && status.Binary.Available {
 		return spoterr.New(spoterr.KindNoActiveDevice, "no active Spotify device found; run `spotui local use` to start the local spotifyd player")

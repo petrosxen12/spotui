@@ -9,7 +9,7 @@ import (
 	"github.com/petrosxen12/spotui/internal/app"
 )
 
-type reflectedLocalPlayerService struct{}
+type reflectedLocalPlayerService struct{ app.PlayerService }
 
 func (reflectedLocalPlayerService) CurrentUser(context.Context) (app.User, error) {
 	return app.User{}, nil
@@ -56,10 +56,6 @@ func (reflectedLocalPlayerService) ToggleLike(context.Context) (bool, error) {
 }
 
 func (reflectedLocalPlayerService) ListDevices(context.Context) ([]app.Device, error) {
-	return nil, nil
-}
-
-func (reflectedLocalPlayerService) ListPlaylists(context.Context) ([]app.Playlist, error) {
 	return nil, nil
 }
 

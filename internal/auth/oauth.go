@@ -35,6 +35,9 @@ var scopes = []string{
 	"user-read-currently-playing",
 	"user-library-read",
 	"user-library-modify",
+	"user-read-recently-played",
+	"playlist-read-private",
+	"playlist-read-collaborative",
 }
 
 type Manager struct {
@@ -167,6 +170,9 @@ func (m *Manager) Refresh(ctx context.Context, token *Token) (*Token, error) {
 	}
 	if refreshed.RefreshToken == "" {
 		refreshed.RefreshToken = token.RefreshToken
+	}
+	if refreshed.Scope == "" {
+		refreshed.Scope = token.Scope
 	}
 	if err := SaveToken(refreshed); err != nil {
 		return nil, err

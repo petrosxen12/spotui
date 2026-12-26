@@ -215,7 +215,7 @@ func TestResultDelegateMarksActiveDeviceWithPersistentBadge(t *testing.T) {
 
 	var buf bytes.Buffer
 	delegate.Render(&buf, model, 0, items[0])
-	if !strings.Contains(buf.String(), "● DEVICE") {
+	if !strings.Contains(buf.String(), "● ACTIVE") {
 		t.Fatalf("active device row missing persistent marker: %q", buf.String())
 	}
 }

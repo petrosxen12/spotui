@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	playbackPollActive      = 1500 * time.Millisecond
+	playbackPollActive      = 3 * time.Second
 	playbackPollIdle        = 4 * time.Second
 	playbackPollNoDevice    = 6 * time.Second
 	localPlayerPollInterval = 30 * time.Second
@@ -73,5 +73,6 @@ func newModel(service app.PlayerService) model {
 		pollEvery:          playbackPollIdle,
 		lastPlaybackPollAt: time.Now().Round(0),
 		accentColorCache:   make(map[string]string),
+		controlTokens:      make(map[string]int),
 	}
 }

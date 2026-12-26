@@ -44,6 +44,7 @@ graph TD
 
 ### `cmd/spotui`
 - Defines the CLI surface.
+- Opens the TUI by default, and walks new users through setup when there is no usable login.
 - Loads config, constructs `app.PlayerService`, and prints results.
 - Exposes login, search, playback, device-selection, and local-player commands.
 - Does not call `internal/spotify` directly.
@@ -51,7 +52,7 @@ graph TD
 ### `internal/app`
 - Defines the `PlayerService` interface used by the CLI and TUI.
 - Owns application workflows:
-  - search
+  - search and library browsing, one page at a time
   - playback commands
   - playback-state aggregation
   - device selection by id or fuzzy name match
@@ -60,9 +61,11 @@ graph TD
 - Maps Spotify responses into app-facing types.
 - Owns lightweight state and caching:
   - last search is persisted in `config.json`
-  - playlist lists are cached in memory for 60 seconds
+  - the next queued track is cached until the track or device changes
   - last-used device metadata is persisted after selection, or when observed playback moves to another device
   - config writes re-read the file and change only their own fields, so the TUI does not revert CLI edits
+- Sends pause, resume, and skip to the active device, using the order below only when none is active.
+- Moves playback when a device is selected.
 - Resolves playback devices in this order:
   - preferred device id
   - last used device id
@@ -74,7 +77,7 @@ graph TD
 - Renders playback state, search results, devices, help, and local-player status.
 - Uses `app.PlayerService` instead of calling auth or Spotify transport layers directly.
 - Polls playback state on an adaptive interval:
-  - active playback: about 1.5 seconds
+  - active playback: about 3 seconds, or sooner when the track is about to end; the progress bar advances locally in between
   - paused playback: 4 seconds
   - no active device: 6 seconds
   - each completed refresh replaces the pending timer, so actions never add extra polling loops
@@ -96,7 +99,7 @@ graph TD
 - Provides secure file-writing helpers and runtime/token paths.
 
 ### `internal/spotifyd`
-- Manages the optional local `spotifyd` process.
+- Manages the optional local `spotifyd` process. Linux only; other platforms get a stub that reports it as unsupported, and the TUI hides local-player hints.
 - Resolves the binary, generates runtime config, starts and stops the process, and tracks runtime metadata.
 - Uses runtime files under `~/.config/spotui/runtime/spotifyd/`.
 - Keeps a small package facade in `manager.go`; config, runtime-state, process inspection, status assembly, and startup/log helpers live in focused package-local files.

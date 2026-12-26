@@ -19,7 +19,11 @@ const (
 	listModeDevices listMode = "devices"
 	listModeHelp    listMode = "help"
 	listModeDetails listMode = "details"
+	listModeBrowse  listMode = "browse"
 )
+
+// maxViewHistory bounds how far back esc can go.
+const maxViewHistory = 50
 
 type model struct {
 	service            app.PlayerService
@@ -41,6 +45,10 @@ type model struct {
 	lastResults        app.Results
 	listMode           listMode
 	playback           app.PlaybackState
+	progressSyncedAt   time.Time
+	pending            pendingControls
+	controlSequence    int
+	controlTokens      map[string]int
 	pollEvery          time.Duration
 	resultCount        int
 	suggestions        []suggestion
@@ -53,6 +61,7 @@ type model struct {
 	deviceCacheReady   bool
 	deviceCacheBusy    bool
 	localPlayer        localPlayerStatus
+	browse             browseState
 	viewHistory        []viewState
 	pollFailures       int
 	// Actions refresh playback immediately, on top of the scheduled poll. Each completed
@@ -69,6 +78,8 @@ type model struct {
 }
 
 type viewState struct {
+	browse          browseState
+	listIndex       int
 	listItems       []list.Item
 	listMode        listMode
 	query           string
@@ -88,6 +99,7 @@ func (m model) Init() tea.Cmd {
 		fetchPlaybackCmd(m.service),
 		fetchLocalPlayerStatusCmd(m.service),
 		bootAnimationCmd(),
+		progressTickCmd(),
 	)
 }
 
@@ -104,7 +116,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "tab":
 			if m.inputFocused && m.suggestionsOpen {
-				m.cycleSuggestion()
+				m.cycleSuggestion(1)
 				return m, nil
 			}
 			m.toggleFocus()
@@ -116,6 +128,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if m.inputFocused {
 			switch msg.String() {
+			case "shift+tab", "up":
+				if m.suggestionsOpen {
+					m.cycleSuggestion(-1)
+					return m, nil
+				}
+			case "down":
+				if m.suggestionsOpen {
+					m.cycleSuggestion(1)
+				} else if len(m.list.Items()) > 0 {
+					m.toggleFocus()
+				}
+				return m, nil
+			case " ":
+				if m.input.Value() == "" {
+					return m, m.togglePlayback()
+				}
+			case "?":
+				if m.input.Value() == "" {
+					return m, showHelpCmd
+				}
 			case "esc":
 				if m.suggestionsOpen {
 					m.closeSuggestions()
@@ -144,6 +176,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q":
 			return m, tea.Quit
+		case "?":
+			return m, showHelpCmd
+		case "shift+tab":
+			m.toggleFocus()
+			return m, m.refreshSuggestions()
 		case "esc":
 			if m.popViewState() {
 				return m, nil
@@ -154,10 +191,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter":
 			switch selected := m.list.SelectedItem().(type) {
 			case resultItem:
-				m.lastAction = fmt.Sprintf("Playing %s: %s", selected.kind, selected.title)
-				return m, playSelectionCmd(m.service, selected)
+				return m, m.playSelected(selected)
 			case deviceItem:
-				m.lastAction = fmt.Sprintf("Selecting device: %s", selected.title)
+				m.setLastAction(fmt.Sprintf("Selecting device: %s", selected.title), false)
 				return m, selectDeviceByIDCmd(m.service, selected.id, selected.title)
 			}
 			return m, nil
@@ -167,9 +203,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.refreshSuggestions()
 		}
 
+		if cmd, handled := m.handlePlaybackKey(msg.String()); handled {
+			return m, cmd
+		}
+
+		index := m.list.Index()
 		var cmd tea.Cmd
 		m.list, cmd = m.list.Update(msg)
-		return m, cmd
+		if msg.String() == "up" && m.list.Index() == index {
+			m.toggleFocus()
+			return m, m.refreshSuggestions()
+		}
+		return m, tea.Batch(cmd, m.loadMore())
+	case browseMsg:
+		return m, m.applyBrowse(msg)
 	case connectionMsg:
 		if msg.err != nil {
 			m.connected = false
@@ -242,9 +289,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case helpMsg:
 		m.pushViewState()
 		m.listMode = listModeHelp
-		helpItems := make([]list.Item, 0, len(slashCommands))
+		helpItems := make([]list.Item, 0, len(playbackKeys)+len(slashCommands))
+		for _, binding := range playbackKeys {
+			helpItems = append(helpItems, infoItem{badge: "KEY", title: binding.keys, description: binding.description})
+		}
 		for _, command := range slashCommands {
 			helpItems = append(helpItems, infoItem{
+				badge:       "COMMAND",
 				title:       command.usage,
 				description: command.description,
 			})
@@ -252,7 +303,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.list.SetItems(helpItems)
 		m.list.Select(0)
 		m.resultCount = len(helpItems)
-		actionCmd := m.setLastAction("Command reference", false)
+		actionCmd := m.setLastAction("Keyboard shortcuts and commands", false)
 		m.clearBanner()
 		return m, actionCmd
 	case trackDetailsMsg:
@@ -280,9 +331,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err == nil {
 			previousTitle := playbackWindowTitle(m.playback)
-			m.playback = msg.state
+			m.playback = m.pending.apply(msg.state)
+			m.progressSyncedAt = time.Now()
 			m.pollFailures = 0
-			m.pollEvery = nextPollInterval(msg.state)
+			m.pollEvery = nextPollInterval(m.playback)
 			m.clearPollBanner()
 			var titleCmd tea.Cmd
 			if title := playbackWindowTitle(m.playback); title != previousTitle {
@@ -365,7 +417,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		actionCmd := m.setLastAction(msg.text, false)
 		m.clearBanner()
-		return m, tea.Batch(fetchPlaybackCmd(m.service), actionCmd)
+		return m, tea.Batch(fetchSettledPlaybackCmd(m.service), actionCmd)
+	case debouncedControlMsg:
+		if msg.token != m.controlTokens[msg.kind] {
+			return m, nil
+		}
+		return m, runControlCmd(msg.sequence, msg.text, msg.run)
+	case controlMsg:
+		if msg.sequence == m.controlSequence {
+			m.pending = pendingControls{}
+		}
+		if msg.err != nil {
+			m.setLastAction(msg.err.Error(), true)
+			m.showBannerForError(msg.err)
+			return m, fetchPlaybackCmd(m.service)
+		}
+		m.setLastAction(msg.text, false)
+		m.clearBanner()
+		return m, fetchSettledPlaybackCmd(m.service)
+	case progressTickMsg:
+		return m, progressTickCmd()
 	case pollTickMsg:
 		if msg.generation != m.pollGeneration {
 			return m, nil
@@ -399,6 +470,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return m, cmd
 }
+
+func showHelpCmd() tea.Msg { return helpMsg{} }
 
 func (m model) shouldRecoverLocalPlayer(pollGap time.Duration) bool {
 	if m.pollEvery <= 0 || pollGap <= maxDuration(3*m.pollEvery, minSleepGap) || m.localPlayerStoppedByUser || m.localPlayerRecovering {
@@ -507,7 +580,12 @@ func (m *model) storeDeviceCache(devices []app.Device) {
 }
 
 func (m *model) pushViewState() {
+	if len(m.viewHistory) == maxViewHistory {
+		m.viewHistory = m.viewHistory[1:]
+	}
 	snapshot := viewState{
+		browse:          m.browse,
+		listIndex:       m.list.Index(),
 		listItems:       append([]list.Item(nil), m.list.Items()...),
 		listMode:        m.listMode,
 		query:           m.query,
@@ -545,17 +623,17 @@ func (m *model) popViewState() bool {
 	m.lastResults = snapshot.lastResults
 	m.resultCount = snapshot.resultCount
 	m.list.SetItems(snapshot.listItems)
-	if snapshot.listMode == listModeSearch {
-		selectFirstResult(&m.list)
-	} else {
-		m.list.Select(0)
-	}
+	m.browse = snapshot.browse
+	m.browse.loading = false
+	m.list.Select(snapshot.listIndex)
 	m.input.SetValue(snapshot.inputValue)
 	m.lastAction = snapshot.lastAction
 	m.lastActionErr = snapshot.lastActionErr
 	m.lastActionUntil = snapshot.lastActionUntil
-	m.inputFocused = true
-	m.input.Focus()
+	if len(snapshot.listItems) == 0 {
+		m.inputFocused = true
+		m.input.Focus()
+	}
 	m.closeSuggestions()
 	return true
 }

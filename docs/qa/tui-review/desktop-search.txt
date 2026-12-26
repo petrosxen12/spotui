@@ -1,5 +1,5 @@
                                                                                                                                                 
- ● playing  ·  ● Petros Xen                                                                                                                     
+ ● playing  ·  ● Petros Xen  ·  vol ◕ 75%                                                                                                       
  Perfect Stranger                                                                                     ━━━━━━━━━●──────────────────  1:37 / 4:31 
  FKA twigs  ·  next Drums of Death                                                                                                              
                                                                                                                                                 
@@ -12,21 +12,21 @@
                                                                                                                         │  Selection            
  › Eusexua                                                                                                     TRACK    │  Eusexua              
    FKA twigs                                                                                                            │  FKA twigs            
-                                                                                                                        │  TRACK                
-   Cellophane                                                                                                  TRACK    │                       
-   FKA twigs                                                                                                            │                       
-                                                                                                                        │  List                 
-   Two Weeks                                                                                                   TRACK    │  2 of 6               
-   FKA twigs                                                                                                            │  4 left               
                                                                                                                         │                       
-   Playlists                                                                                                            │                       
-                                                                                                                        │  Output               
+   Cellophane                                                                                                  TRACK    │                       
+   FKA twigs                                                                                                            │  List                 
+                                                                                                                        │  1 of 4               
+   Two Weeks                                                                                                   TRACK    │  3 left               
+   FKA twigs                                                                                                            │                       
+                                                                                                                        │                       
+   Playlists                                                                                                            │  Output               
                                                                                                                         │  Office Speakers      
+                                                                                                                        │                       
    twigs study session                                                                                      PLAYLIST    │                       
-   playlist by Petros Xen                                                                                               │                       
-                                                                                                                        │  Next                 
+   playlist by Petros Xen                                                                                               │  Next                 
                                                                                                                         │  Drums of Death       
                                                                                                                         │  FKA twigs            
+                                                                                                                                                
  Loaded 4 results for "fka twigs"                                                                                                               
- / commands  ·  tab search  ·  q quit                                                                                                           
+ ? help  ·  enter play  ·  o open  ·  a queue  ·  space pause  ·  tab search  ·  q quit                                                         
                                                                                                                                                 

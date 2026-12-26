@@ -1,3 +1,5 @@
 review/evals/results/
 .tmp/
+/completions/
+/dist/
 /spotui

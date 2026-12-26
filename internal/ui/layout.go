@@ -217,24 +217,24 @@ func (m model) listProgressText() string {
 	return renderListProgress(index, total) + fmt.Sprintf(" %d%%", percent)
 }
 
-func (m model) searchResultProgressText() string {
-	selectedIndex := m.list.Index()
-	total := 0
-	selectedResult := 0
+// listPosition returns the one-based selected position and the total, ignoring headings.
+func (m model) listPosition() (position, total int) {
 	for index, item := range m.list.Items() {
-		if _, ok := item.(resultItem); !ok {
+		if _, heading := item.(sectionHeaderItem); heading {
 			continue
 		}
 		total++
-		if index <= selectedIndex {
-			selectedResult = total
+		if index <= m.list.Index() {
+			position = total
 		}
 	}
+	return minInt(maxInt(position, 1), total), total
+}
+
+func (m model) searchResultProgressText() string {
+	selectedResult, total := m.listPosition()
 	if total <= 1 {
 		return ""
-	}
-	if selectedResult == 0 {
-		selectedResult = 1
 	}
 	percent := int(float64(selectedResult) / float64(total) * 100)
 	return renderListProgress(selectedResult-1, total) + fmt.Sprintf(" %d%%", percent)
@@ -264,7 +264,7 @@ func (m model) progressBar(width int) string {
 		return strings.Repeat("─", width)
 	}
 
-	filled := int((m.playback.Progress * time.Duration(width)) / m.playback.Duration)
+	filled := int((m.currentProgress() * time.Duration(width)) / m.playback.Duration)
 	if filled < 0 {
 		filled = 0
 	}
@@ -298,6 +298,12 @@ func nextPollInterval(state app.PlaybackState) time.Duration {
 	}
 	if !state.IsPlaying {
 		return playbackPollIdle
+	}
+	// The progress bar advances on its own between polls, so poll early only to catch the
+	// next track starting.
+	if state.Duration > 0 {
+		remaining := state.Duration - state.Progress + 500*time.Millisecond
+		return max(time.Second, min(playbackPollActive, remaining))
 	}
 	return playbackPollActive
 }

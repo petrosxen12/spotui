@@ -3,6 +3,7 @@ package spoterr
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"time"
 )
 
@@ -16,6 +17,8 @@ const (
 	KindRateLimited     Kind = "rate_limited"
 	KindNetworkFailure  Kind = "network_failure"
 	KindForbidden       Kind = "forbidden"
+	KindNotFound        Kind = "not_found"
+	KindRestricted      Kind = "restricted"
 )
 
 type Error struct {
@@ -95,7 +98,10 @@ func RetryAfter(err error) time.Duration {
 func BannerMessage(err error) string {
 	switch KindOf(err) {
 	case KindNoActiveDevice:
-		return "No active device. Use `/local start` in the TUI or `spotui local use` from the CLI."
+		if runtime.GOOS != "linux" {
+			return "No active device. Open Spotify on any device, then choose it with `/devices`."
+		}
+		return "No active device. Open Spotify on any device, or run `/local use`."
 	case KindAuthExpired:
 		return "Spotify login expired. Run `spotui login` again."
 	case KindPremiumRequired:

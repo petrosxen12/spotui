@@ -175,7 +175,7 @@ func (m model) playbarView(layout layoutMetrics) string {
 	}
 
 	progress := m.progressBar(layout.playbarProgressLen)
-	timing := formatDuration(m.playback.Progress) + " / " + formatDuration(m.playback.Duration)
+	timing := formatDuration(m.currentProgress()) + " / " + formatDuration(m.playback.Duration)
 	progressGroup := m.playbarProgressView(layout, progress, timing)
 	statusRow := m.playbarStatusRow(layout.bodyWidth, strings.ToLower(status), device)
 	if layout.playbarMinimal {
@@ -254,6 +254,9 @@ func (m model) playbarStatusRow(width int, status string, device string) string 
 	if connection := m.connectionBadge(width); connection != "" {
 		parts = append(parts, connection)
 	}
+	if width >= 64 {
+		parts = append(parts, m.playbackModes()...)
+	}
 	return statusRowStyle.Render(joinAndTruncate(width, "  ·  ", parts...))
 }
 
@@ -295,7 +298,9 @@ func (m model) resultsPanel(width int, layout layoutMetrics) string {
 	case listModeDevices:
 		header = "Devices"
 	case listModeHelp:
-		header = "Commands"
+		header = "Help"
+	case listModeBrowse:
+		header = m.browse.title
 	case listModeSearch:
 		if m.query != "" {
 			header = fmt.Sprintf("Results for %q", m.query)
@@ -309,12 +314,17 @@ func (m model) resultsPanel(width int, layout layoutMetrics) string {
 	countLabel := ""
 	switch m.listMode {
 	case listModeDevices:
-		countLabel = fmt.Sprintf("%d devices", m.resultCount)
+		countLabel = countOf(m.resultCount, "device")
 	case listModeHelp:
-		countLabel = fmt.Sprintf("%d commands", m.resultCount)
+		countLabel = fmt.Sprintf("%d shortcuts and commands", m.resultCount)
+	case listModeBrowse:
+		countLabel = countOf(m.resultCount, "item")
+		if m.browse.nextOffset > 0 {
+			countLabel = fmt.Sprintf("%d+ items", m.resultCount)
+		}
 	case listModeSearch:
 		if m.resultCount > 0 {
-			countLabel = fmt.Sprintf("%d items", m.resultCount)
+			countLabel = countOf(m.resultCount, "item")
 		} else if m.query != "" {
 			countLabel = "No results yet"
 		}
@@ -326,6 +336,8 @@ func (m model) resultsPanel(width int, layout layoutMetrics) string {
 			body = subtitleStyle.Render("Run /devices to refresh the available playback devices.")
 		case listModeHelp:
 			body = subtitleStyle.Render("Type /help to load the command list.")
+		case listModeBrowse:
+			body = subtitleStyle.Render("Nothing here yet.")
 		default:
 			body = m.emptyResultsView(width)
 		}
@@ -378,7 +390,9 @@ func (m model) footerPanel(width int, layout layoutMetrics) string {
 	}
 
 	statusParts := make([]string, 0, 1)
-	if line := m.localPlayer.statusLine(); line != "" && m.playback.Device.ID == "" {
+	// The empty results panel already explains a missing local player.
+	explained := m.listMode == listModeSearch && m.resultCount == 0 && !m.localPlayer.binaryAvailable && m.localPlayer.message != ""
+	if line := m.localPlayer.statusLine(); line != "" && m.playback.Device.ID == "" && !explained {
 		statusParts = append(statusParts, line)
 	}
 	lines := make([]string, 0, 3)
@@ -396,9 +410,9 @@ func (m model) footerPanel(width int, layout layoutMetrics) string {
 		lines = append(lines, statusTone.Render(truncateText(currentAction, width)))
 	}
 	if layout.footerShowHints && banner == "" {
-		hint := "/ commands  ·  tab results  ·  ctrl+c quit"
+		hint := "? help  ·  / commands  ·  ↓ results  ·  ctrl+c quit"
 		if !m.inputFocused {
-			hint = "/ commands  ·  tab search  ·  q quit"
+			hint = "? help  ·  enter play  ·  o open  ·  a queue  ·  space pause  ·  tab search  ·  q quit"
 		}
 		lines = append(lines, commandHintStyle.Render(truncateText(hint, width)))
 	}
@@ -413,6 +427,9 @@ func (m model) contextRailView(layout layoutMetrics) string {
 		lines = append(lines, subtitleStyle.Render("Browsing devices"))
 	case listModeHelp:
 		lines = append(lines, subtitleStyle.Render("Command reference"))
+	case listModeBrowse:
+		lines = append(lines, subtitleStyle.Render("Browsing"))
+		lines = append(lines, titleStyle.Render(truncateText(m.browse.title, layout.railWidth)))
 	default:
 		if m.query != "" {
 			lines = append(lines, subtitleStyle.Render("Search"))
@@ -431,13 +448,15 @@ func (m model) contextRailView(layout layoutMetrics) string {
 		lines = append(lines, selected...)
 	}
 
-	if total := len(m.list.Items()); total > 0 {
-		index := clampInt(m.list.Index()+1, 1, total)
-		remaining := maxInt(0, total-index)
+	if index, total := m.listPosition(); total > 0 {
+		more := ""
+		if m.listMode == listModeBrowse && m.browse.nextOffset > 0 {
+			more = "+"
+		}
 		lines = append(lines, "", "")
 		lines = append(lines, subtitleStyle.Render("List"))
-		lines = append(lines, infoStyle.Render(fmt.Sprintf("%d of %d", index, total)))
-		lines = append(lines, infoStyle.Render(fmt.Sprintf("%d left", remaining)))
+		lines = append(lines, infoStyle.Render(fmt.Sprintf("%d of %d%s", index, total, more)))
+		lines = append(lines, infoStyle.Render(fmt.Sprintf("%d%s left", total-index, more)))
 	}
 
 	if m.playback.Device.Name != "" {
@@ -600,7 +619,6 @@ func (m model) selectedContextLines(width int) []string {
 		if item.description != "" {
 			lines = append(lines, infoStyle.Render(truncateText(item.description, width)))
 		}
-		lines = append(lines, infoStyle.Render(strings.ToUpper(item.kind)))
 		return lines
 	case deviceItem:
 		lines := []string{titleStyle.Render(truncateText(item.title, width))}
@@ -637,4 +655,11 @@ func (m model) nowPlayingTitleStyle() lipgloss.Style {
 		return nowPlayingMutedStyle
 	}
 	return nowPlayingHeroStyle
+}
+
+func countOf(count int, noun string) string {
+	if count == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", count, noun)
 }

@@ -36,11 +36,11 @@ func (m *model) closeSuggestions() {
 	m.suggestionsOpen = false
 }
 
-func (m *model) cycleSuggestion() {
+func (m *model) cycleSuggestion(step int) {
 	if len(m.suggestions) == 0 {
 		return
 	}
-	m.suggestionIndex = (m.suggestionIndex + 1) % len(m.suggestions)
+	m.suggestionIndex = (m.suggestionIndex + step + len(m.suggestions)) % len(m.suggestions)
 }
 
 func (m *model) acceptSuggestion() {
@@ -65,7 +65,7 @@ func (m model) buildSuggestions(raw string) []suggestion {
 			if strings.HasPrefix(candidate.name, prefix) || strings.HasPrefix(candidate.usage, prefix) {
 				matches = append(matches, suggestion{
 					value:       candidate.usage,
-					insertValue: candidate.usage,
+					insertValue: commandInsertValue(candidate.usage),
 					description: candidate.description,
 				})
 			}
@@ -86,6 +86,12 @@ func (m model) buildSuggestions(raw string) []suggestion {
 	default:
 		return nil
 	}
+}
+
+// commandInsertValue drops argument placeholders, leaving the cursor ready for a value.
+func commandInsertValue(usage string) string {
+	command, _, _ := strings.Cut(usage, "<")
+	return command
 }
 
 func localCommandSuggestions(prefix string) []suggestion {

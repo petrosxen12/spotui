@@ -20,20 +20,28 @@ type slashCommand struct {
 
 var slashCommands = []slashCommand{
 	{name: "/details", usage: "/details", description: "show details for the current track"},
-	{name: "/like", usage: "/like", description: "toggle Liked Songs for the current track"},
+	{name: "/like", usage: "/like", description: "like or unlike the current track"},
 	{name: "/help", usage: "/help", description: "show command help"},
-	{name: "/local", usage: "/local start", description: "start the lightweight local player"},
-	{name: "/local", usage: "/local stop", description: "stop the lightweight local player"},
+	{name: "/local", usage: "/local start", description: "start the local player"},
+	{name: "/local", usage: "/local stop", description: "stop the local player"},
 	{name: "/local", usage: "/local use", description: "start and select the local player"},
 	{name: "/local", usage: "/local status", description: "show local-player status"},
-	{name: "/local", usage: "/local reset", description: "kill the current local player and clear runtime metadata"},
+	{name: "/local", usage: "/local reset", description: "stop it and clear saved state"},
+	{name: "/playlists", usage: "/playlists", description: "browse your playlists"},
+	{name: "/liked", usage: "/liked", description: "browse your Liked Songs"},
+	{name: "/recent", usage: "/recent", description: "browse recently played tracks"},
+	{name: "/queue", usage: "/queue", description: "show what plays next"},
 	{name: "/next", usage: "/next", description: "skip to the next item"},
 	{name: "/prev", usage: "/prev", description: "go back to the previous item"},
 	{name: "/pause", usage: "/pause", description: "pause playback"},
 	{name: "/resume", usage: "/resume", description: "resume playback"},
+	{name: "/volume", usage: "/volume <0-100|+n|-n>", description: "change the volume"},
+	{name: "/seek", usage: "/seek <m:ss|+s|-s>", description: "jump within the track"},
+	{name: "/shuffle", usage: "/shuffle", description: "toggle shuffle"},
+	{name: "/repeat", usage: "/repeat <off|context|track>", description: "set or cycle"},
 	{name: "/devices", usage: "/devices", description: "show available devices in the list"},
-	{name: "/device", usage: "/device <name>", description: "select a device by name substring"},
-	{name: "/play", usage: "/play <query|index>", description: "play from the last search results"},
+	{name: "/device", usage: "/device <name>", description: "move playback to a device"},
+	{name: "/play", usage: "/play <query|index>", description: "play a search result"},
 	{name: "/quit", usage: "/quit", description: "quit the TUI"},
 }
 
@@ -55,7 +63,7 @@ func (m model) hasExactCommand(raw string) bool {
 	return false
 }
 
-func (m model) runSlashCommand(raw string) tea.Cmd {
+func (m *model) runSlashCommand(raw string) tea.Cmd {
 	command, arg, hasSpace := parseSlashInput(raw)
 	if !hasSpace && !m.hasExactCommand(raw) && len(m.suggestions) > 0 {
 		m.acceptSuggestion()
@@ -68,7 +76,7 @@ func (m model) runSlashCommand(raw string) tea.Cmd {
 	case "like":
 		return toggleLikeCmd(m.service)
 	case "help":
-		return func() tea.Msg { return helpMsg{} }
+		return showHelpCmd
 	case "local":
 		action := strings.TrimSpace(arg)
 		switch action {
@@ -86,19 +94,39 @@ func (m model) runSlashCommand(raw string) tea.Cmd {
 			return func() tea.Msg { return actionMsg{text: "Usage: /local <start|stop|use|status|reset>", err: nil} }
 		}
 	case "next":
-		return func() tea.Msg {
-			return actionMsg{text: "Skipped to next item", err: m.service.Next(context.Background())}
-		}
+		return m.next()
 	case "prev":
-		return func() tea.Msg {
-			return actionMsg{text: "Returned to previous item", err: m.service.Prev(context.Background())}
-		}
+		return m.previous()
 	case "pause":
-		return func() tea.Msg { return actionMsg{text: "Paused playback", err: m.service.Pause(context.Background())} }
+		return m.setPlaying(false)
 	case "resume":
-		return func() tea.Msg {
-			return actionMsg{text: "Resumed playback", err: m.service.Resume(context.Background())}
+		return m.setPlaying(true)
+	case "volume":
+		percent, err := parseVolume(strings.TrimSpace(arg), m.playback.Volume)
+		if err != nil {
+			return func() tea.Msg { return actionMsg{err: err} }
 		}
+		return m.setVolume(percent)
+	case "seek":
+		position, err := parseSeek(strings.TrimSpace(arg), m.currentProgress())
+		if err != nil {
+			return func() tea.Msg { return actionMsg{err: err} }
+		}
+		return m.seekTo(position)
+	case "shuffle":
+		return m.setShuffle(!m.playback.Shuffle)
+	case "repeat":
+		mode := m.playback.Repeat.Next()
+		if value := strings.TrimSpace(arg); value != "" {
+			parsed, err := app.ParseRepeatMode(value)
+			if err != nil {
+				return func() tea.Msg { return actionMsg{err: err} }
+			}
+			mode = parsed
+		}
+		return m.setRepeat(mode)
+	case "liked", "recent", "playlists", "queue":
+		return m.browseLibrary(app.BrowseKind(command))
 	case "devices":
 		return fetchDevicesCmd(m.service, true)
 	case "device":
@@ -126,15 +154,7 @@ func (m model) playFromLastResultsCmd(ref string) tea.Cmd {
 		if err != nil {
 			return actionMsg{text: err.Error(), err: err}
 		}
-		switch item.kind {
-		case "track":
-			return actionMsg{text: "Playing track: " + item.title, err: m.service.PlayTrack(context.Background(), item.uri)}
-		case "playlist":
-			return actionMsg{text: "Playing playlist: " + item.title, err: m.service.PlayPlaylist(context.Background(), item.uri)}
-		default:
-			err := fmt.Errorf("unsupported item type %q", item.kind)
-			return actionMsg{text: err.Error(), err: err}
-		}
+		return playItemCmd(m.service, item)()
 	}
 }
 
@@ -248,6 +268,10 @@ func fetchPlaybackCmd(service app.PlayerService) tea.Cmd {
 	}
 }
 
+func fetchSettledPlaybackCmd(service app.PlayerService) tea.Cmd {
+	return tea.Tick(controlSettleDelay, func(time.Time) tea.Msg { return fetchPlaybackCmd(service)() })
+}
+
 func fetchTrackDetailsCmd(service app.PlayerService) tea.Cmd {
 	return func() tea.Msg {
 		details, err := service.GetCurrentTrackDetails(context.Background())
@@ -284,19 +308,4 @@ func bootAnimationCmd() tea.Cmd {
 	return tea.Tick(180*time.Millisecond, func(time.Time) tea.Msg {
 		return bootAnimationMsg{}
 	})
-}
-
-func playSelectionCmd(service app.PlayerService, item resultItem) tea.Cmd {
-	return func() tea.Msg {
-		var err error
-		switch item.kind {
-		case "track":
-			err = service.PlayTrack(context.Background(), item.uri)
-		case "playlist":
-			err = service.PlayPlaylist(context.Background(), item.uri)
-		default:
-			err = fmt.Errorf("unsupported selection type %q", item.kind)
-		}
-		return actionMsg{text: fmt.Sprintf("Playing %s: %s", item.kind, item.title), err: err}
-	}
 }

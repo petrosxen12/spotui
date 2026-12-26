@@ -61,9 +61,8 @@ func (d resultDelegate) Render(w io.Writer, m list.Model, index int, item list.I
 	case deviceItem:
 		titleText = entry.title
 		descText = entry.description
-		metaText = "DEVICE"
 		if entry.active {
-			metaText = "● DEVICE"
+			metaText = "● ACTIVE"
 		}
 	case infoItem:
 		titleText = entry.title
@@ -112,13 +111,12 @@ func (d resultDelegate) renderPrimaryLine(titleText string, metaText string, sel
 	}
 
 	if !d.wideLayout || d.contentWidth() < 36 {
-		titleWidth := maxInt(1, d.contentWidth()-lipgloss.Width(metaText)-1)
-		left := lipgloss.JoinHorizontal(
-			lipgloss.Left,
-			metaStyleToUse.Render(metaText),
-			" ",
-			titleStyleToUse.Render(truncateText(titleText, titleWidth)),
-		)
+		badge := ""
+		if metaText != "" {
+			badge = metaStyleToUse.Render(metaText) + " "
+		}
+		titleWidth := maxInt(1, d.contentWidth()-lipgloss.Width(badge))
+		left := badge + titleStyleToUse.Render(truncateText(titleText, titleWidth))
 		return prefixStyle.Render(prefix) + lipgloss.NewStyle().MaxWidth(maxInt(1, d.contentWidth())).Render(left)
 	}
 
@@ -213,51 +211,51 @@ func (i infoItem) Description() string { return i.description }
 func (i infoItem) FilterValue() string { return i.title + " " + i.description }
 
 func itemsFromResults(results app.Results) []list.Item {
-	tracks := make([]list.Item, 0, len(results.Tracks))
-	for _, track := range results.Tracks {
-		title, ok := visibleResultTitle(track.Name)
-		if !ok {
-			continue
+	var items []list.Item
+	for _, section := range []struct {
+		title, kind string
+		items       []app.SearchItem
+	}{
+		{"Tracks", "track", firstItems(results.Tracks, len(results.Tracks))},
+		{"Albums", "album", firstItems(results.Albums, secondarySectionSize)},
+		{"Artists", "artist", firstItems(results.Artists, secondarySectionSize)},
+		{"Playlists", "playlist", firstItems(results.Playlists, secondarySectionSize)},
+	} {
+		for i := range section.items {
+			section.items[i].Kind = section.kind
 		}
-		description := "track"
-		if track.Subtitle != "" {
-			description = track.Subtitle
+		if rows := itemsFromSearchItems(section.items); len(rows) > 0 {
+			items = append(items, sectionHeaderItem{title: section.title, kind: section.kind})
+			items = append(items, rows...)
 		}
-		tracks = append(tracks, resultItem{
-			title:       title,
-			description: description,
-			kind:        "track",
-			uri:         track.URI,
-		})
-	}
-	playlists := make([]list.Item, 0, len(results.Playlists))
-	for _, playlist := range results.Playlists {
-		title, ok := visibleResultTitle(playlist.Name)
-		if !ok {
-			continue
-		}
-		description := "playlist"
-		if playlist.Subtitle != "" {
-			description = "playlist by " + playlist.Subtitle
-		}
-		playlists = append(playlists, resultItem{
-			title:       title,
-			description: description,
-			kind:        "playlist",
-			uri:         playlist.URI,
-		})
-	}
-
-	items := make([]list.Item, 0, len(tracks)+len(playlists)+2)
-	if len(tracks) > 0 {
-		items = append(items, sectionHeaderItem{title: "Tracks", kind: "track"})
-		items = append(items, tracks...)
-	}
-	if len(playlists) > 0 {
-		items = append(items, sectionHeaderItem{title: "Playlists", kind: "playlist"})
-		items = append(items, playlists...)
 	}
 	return items
+}
+
+// secondarySectionSize keeps long album or artist sections from burying the ones below.
+const secondarySectionSize = 5
+
+func firstItems(items []app.SearchItem, limit int) []app.SearchItem {
+	return append([]app.SearchItem(nil), items[:minInt(len(items), limit)]...)
+}
+
+func itemsFromSearchItems(items []app.SearchItem) []list.Item {
+	rows := make([]list.Item, 0, len(items))
+	for _, item := range items {
+		title, ok := visibleResultTitle(item.Name)
+		if !ok {
+			continue
+		}
+		description := item.Subtitle
+		switch {
+		case description == "":
+			description = item.Kind
+		case item.Kind == "playlist":
+			description = "playlist by " + description
+		}
+		rows = append(rows, resultItem{title: title, description: description, kind: item.Kind, uri: item.URI})
+	}
+	return rows
 }
 
 func selectFirstResult(m *list.Model) {
@@ -307,13 +305,9 @@ func visibleResultTitle(name string) (string, bool) {
 func itemsFromDevices(devices []app.Device) []list.Item {
 	items := make([]list.Item, 0, len(devices))
 	for _, device := range devices {
-		state := device.Type
-		if device.IsActive {
-			state += " • active"
-		}
 		items = append(items, deviceItem{
 			title:       device.Name,
-			description: state,
+			description: device.Type,
 			id:          device.ID,
 			active:      device.IsActive,
 		})

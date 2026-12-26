@@ -11,6 +11,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 	"github.com/petrosxen12/spotui/internal/app"
 )
 
@@ -45,6 +46,16 @@ func WriteQAReviewBundle(outDir string) error {
 		return err
 	}
 
+	// Capture real colors: the interface relies on them for hierarchy and selection, and
+	// output is not a terminal here, so they would otherwise be dropped.
+	profile, dark := lipgloss.ColorProfile(), lipgloss.HasDarkBackground()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	lipgloss.SetHasDarkBackground(true)
+	defer func() {
+		lipgloss.SetColorProfile(profile)
+		lipgloss.SetHasDarkBackground(dark)
+	}()
+
 	specs := qaScenarioSpecs()
 	bundle := qaReviewBundle{
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
@@ -57,11 +68,11 @@ func WriteQAReviewBundle(outDir string) error {
 		m.height = spec.height
 		m.resize()
 
-		view := stripANSI(m.View())
+		view := m.View()
 		textName := spec.id + ".txt"
 		svgName := spec.id + ".svg"
 
-		if err := os.WriteFile(filepath.Join(outDir, textName), []byte(view+"\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(outDir, textName), []byte(stripANSI(view)+"\n"), 0o644); err != nil {
 			return err
 		}
 		if err := os.WriteFile(filepath.Join(outDir, svgName), []byte(renderTerminalSVG(spec.title, spec.width, spec.height, view)), 0o644); err != nil {
@@ -127,6 +138,8 @@ func qaScenarioSpecs() []qaScenarioSpec {
 				m.playback = app.PlaybackState{
 					Device:         app.Device{ID: "desktop-airplay", Name: "Office Speakers", Type: "Speaker", IsActive: true},
 					IsPlaying:      true,
+					Volume:         75,
+					HasVolume:      true,
 					Progress:       97 * time.Second,
 					Duration:       271 * time.Second,
 					ItemName:       "Perfect Stranger",
@@ -188,19 +201,17 @@ func qaScenarioSpecs() []qaScenarioSpec {
 				m := baseQAModel()
 				m.inputFocused = true
 				m.input.SetValue("/local use")
-				m.lastAction = "Started local player. Current state: starting"
+				m.lastAction = "Started local player. Current state: starting · device spotui-speaker"
 				m.localPlayer = localPlayerStatus{
 					supported:       true,
 					binaryAvailable: true,
 					process:         "starting",
 					device:          "spotui-speaker",
-					message:         "waiting for Spotify Connect",
 				}
 				m.playback = app.PlaybackState{
 					IsPlaying: false,
 					ItemName:  "Nothing playing",
 				}
-				m.bannerText = "Waiting for spotifyd to register as a Spotify device."
 				return m
 			},
 		},
@@ -216,12 +227,7 @@ func qaScenarioSpecs() []qaScenarioSpec {
 				m.inputFocused = true
 				m.input.SetValue("/local ")
 				m.suggestionsOpen = true
-				m.suggestions = []suggestion{
-					{value: "/local start", insertValue: "/local start", description: "start the lightweight local player"},
-					{value: "/local use", insertValue: "/local use", description: "start and select the local player"},
-					{value: "/local status", insertValue: "/local status", description: "show local-player status"},
-					{value: "/local reset", insertValue: "/local reset", description: "clear runtime metadata"},
-				}
+				m.suggestions = m.buildSuggestions(m.input.Value())
 				m.suggestionIndex = 1
 				m.localPlayer = localPlayerStatus{
 					supported:       true,
@@ -275,11 +281,47 @@ func renderTerminalSVG(title string, cols int, rows int, content string) string 
 	baseY := paddingY + headerHeight
 	for i, line := range lines {
 		y := baseY + (i * lineHeight)
-		b.WriteString(fmt.Sprintf(`<text x="%d" y="%d" fill="#d6ddd8" font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="15" xml:space="preserve">%s</text>`, paddingX, y, html.EscapeString(line)))
+		b.WriteString(fmt.Sprintf(`<text x="%d" y="%d" fill="#d6ddd8" font-family="SFMono-Regular, Menlo, Consolas, monospace" font-size="15" xml:space="preserve">%s</text>`, paddingX, y, svgSpans(line)))
 	}
 
 	b.WriteString(`</svg>`)
 	return b.String()
+}
+
+// svgSpans converts a line's ANSI bold and 24-bit foreground colors to SVG spans.
+func svgSpans(line string) string {
+	var b strings.Builder
+	attrs := ""
+	for line != "" {
+		text, rest, styled := strings.Cut(line, "\x1b[")
+		if text != "" {
+			b.WriteString("<tspan" + attrs + ">" + html.EscapeString(text) + "</tspan>")
+		}
+		if !styled {
+			break
+		}
+		codes, after, _ := strings.Cut(rest, "m")
+		attrs = svgTextAttrs(codes)
+		line = after
+	}
+	return b.String()
+}
+
+// svgTextAttrs reads one style sequence. Lip Gloss resets before each new style, so
+// sequences never need to be combined.
+func svgTextAttrs(codes string) string {
+	attrs := ""
+	parts := strings.Split(codes, ";")
+	for i := 0; i < len(parts); i++ {
+		switch {
+		case parts[i] == "1":
+			attrs += ` font-weight="bold"`
+		case parts[i] == "38" && i+4 < len(parts) && parts[i+1] == "2":
+			attrs += fmt.Sprintf(` fill="rgb(%s,%s,%s)"`, parts[i+2], parts[i+3], parts[i+4])
+			i += 4
+		}
+	}
+	return attrs
 }
 
 func qaReviewBrief(bundle qaReviewBundle) string {
