@@ -452,6 +452,7 @@ func (s *Service) LocalPlayerStatus(ctx context.Context) (LocalPlayerStatus, err
 	}
 
 	appStatus := LocalPlayerStatus{
+		Unsupported:    !spotifyd.Supported,
 		Enabled:        s.cfg.LocalPlayer.Enabled,
 		Binary:         LocalPlayerBinary{Available: status.BinaryAvailable},
 		Process:        LocalPlayerProcess{State: string(status.ProcessState)},
@@ -795,6 +796,9 @@ func (s *Service) invalidateQueueCache() {
 }
 
 func (s *Service) noDeviceError(ctx context.Context) error {
+	if !spotifyd.Supported {
+		return spoterr.New(spoterr.KindNoActiveDevice, "no available Spotify devices; open Spotify on desktop, mobile, or web")
+	}
 	status, err := s.LocalPlayerStatus(ctx)
 	if err == nil && status.Binary.Available {
 		return spoterr.New(spoterr.KindNoActiveDevice, "no active Spotify device found; run `spotui local use` to start the local spotifyd player")

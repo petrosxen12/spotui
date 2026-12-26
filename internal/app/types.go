@@ -50,6 +50,8 @@ type LocalPlayerDevice struct {
 }
 
 type LocalPlayerStatus struct {
+	// Unsupported is set on platforms where spotui cannot manage a local player.
+	Unsupported    bool
 	Enabled        bool
 	Binary         LocalPlayerBinary
 	Process        LocalPlayerProcess

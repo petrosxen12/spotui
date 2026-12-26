@@ -2,6 +2,13 @@ version: 2
 
 project_name: spotui
 
+before:
+  hooks:
+    - mkdir -p completions
+    - sh -c "go run ./cmd/spotui completion bash > completions/spotui.bash"
+    - sh -c "go run ./cmd/spotui completion zsh > completions/_spotui"
+    - sh -c "go run ./cmd/spotui completion fish > completions/spotui.fish"
+
 builds:
   - id: spotui
     main: ./cmd/spotui
@@ -10,11 +17,12 @@ builds:
       - CGO_ENABLED=0
     goos:
       - linux
+      - darwin
     goarch:
       - amd64
       - arm64
     ldflags:
-      - -s -w
+      - -s -w -X main.version={{ .Version }}
 
 archives:
   - id: spotui
@@ -22,6 +30,28 @@ archives:
     formats: [tar.gz]
     name_template: >-
       {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - README.md
+      - completions/*
+
+nfpms:
+  - id: packages
+    ids: [spotui]
+    formats: [deb, rpm, archlinux]
+    maintainer: Petros Xenofontos <petrosxen12@users.noreply.github.com>
+    description: Control Spotify from your terminal
+    homepage: https://github.com/petrosxen12/spotui
+    license: MIT
+    contents:
+      - src: completions/spotui.bash
+        dst: /usr/share/bash-completion/completions/spotui
+      - src: completions/_spotui
+        dst: /usr/share/zsh/site-functions/_spotui
+      - src: completions/spotui.fish
+        dst: /usr/share/fish/vendor_completions.d/spotui.fish
+      - src: LICENSE
+        dst: /usr/share/licenses/spotui/LICENSE
 
 checksum:
   name_template: checksums.txt

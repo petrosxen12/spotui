@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/petrosxen12/spotui/internal/config"
@@ -54,6 +56,22 @@ func SaveToken(token *Token) error {
 		return fmt.Errorf("write token: %w", err)
 	}
 	return nil
+}
+
+// MissingScopes lists permissions spotui needs that this login was not granted, which
+// happens when an upgrade adds features. Tokens saved without scope details report none.
+func (t *Token) MissingScopes() []string {
+	if t.Scope == "" {
+		return nil
+	}
+	granted := strings.Fields(t.Scope)
+	var missing []string
+	for _, scope := range scopes {
+		if !slices.Contains(granted, scope) {
+			missing = append(missing, scope)
+		}
+	}
+	return missing
 }
 
 func (t *Token) Expired() bool {

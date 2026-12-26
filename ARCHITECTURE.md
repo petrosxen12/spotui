@@ -44,6 +44,7 @@ graph TD
 
 ### `cmd/spotui`
 - Defines the CLI surface.
+- Opens the TUI by default, and walks new users through setup when there is no usable login.
 - Loads config, constructs `app.PlayerService`, and prints results.
 - Exposes login, search, playback, device-selection, and local-player commands.
 - Does not call `internal/spotify` directly.
@@ -98,7 +99,7 @@ graph TD
 - Provides secure file-writing helpers and runtime/token paths.
 
 ### `internal/spotifyd`
-- Manages the optional local `spotifyd` process.
+- Manages the optional local `spotifyd` process. Linux only; other platforms get a stub that reports it as unsupported, and the TUI hides local-player hints.
 - Resolves the binary, generates runtime config, starts and stops the process, and tracks runtime metadata.
 - Uses runtime files under `~/.config/spotui/runtime/spotifyd/`.
 - Keeps a small package facade in `manager.go`; config, runtime-state, process inspection, status assembly, and startup/log helpers live in focused package-local files.

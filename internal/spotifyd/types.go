@@ -5,7 +5,10 @@ import (
 	"time"
 )
 
-var ErrBinaryNotFound = errors.New("spotifyd binary not found")
+var (
+	ErrBinaryNotFound = errors.New("spotifyd binary not found")
+	ErrUnsupported    = errors.New("the local player is only available on Linux; use the Spotify app as your playback device")
+)
 
 type ProcessState string
 

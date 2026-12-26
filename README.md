@@ -28,7 +28,7 @@ Raw terminal recordings: [spotui-demo.cast](./docs/screenshots/spotui-demo.cast)
 
 ## Requirements
 
-- Linux (amd64 or arm64)
+- Linux or macOS (amd64 or arm64)
 - A Spotify app client ID (free to create; the app owner needs Spotify Premium)
 - Spotify Premium for playback control
 - Go 1.24.2+ only if you install with Go or build from source
@@ -36,20 +36,23 @@ Raw terminal recordings: [spotui-demo.cast](./docs/screenshots/spotui-demo.cast)
 
 ## Quick Start
 
-1. Create a Spotify app at <https://developer.spotify.com/dashboard> and add this redirect URI: `http://127.0.0.1:8888/callback`
-2. Install spotui: download a binary from the [latest release](https://github.com/petrosxen12/spotui/releases/latest) and put it on your `PATH`, or use Go:
+1. Install spotui. The [latest release](https://github.com/petrosxen12/spotui/releases/latest) has binaries for Linux and macOS, plus `.deb`, `.rpm`, and Arch packages. Or use Go:
 
 ```bash
 go install github.com/petrosxen12/spotui/cmd/spotui@latest
 ```
 
-3. Log in and launch:
+2. Run it:
 
 ```bash
-export SPOTUI_CLIENT_ID=your_spotify_client_id
-spotui login --client-id "$SPOTUI_CLIENT_ID"
-spotui tui
+spotui
 ```
+
+The first run walks you through creating a free Spotify app (redirect URI `http://127.0.0.1:8888/callback`) and logging in, then opens the TUI.
+
+On macOS, a downloaded binary is not notarized. If the system blocks it, run `xattr -d com.apple.quarantine spotui` or install with Go.
+
+Logging in on a remote machine? Forward the callback port first: `ssh -L 8888:127.0.0.1:8888 host`.
 
 To build from a checkout instead, run `go build -o spotui ./cmd/spotui` (or `task build`).
 
@@ -57,17 +60,18 @@ To build from a checkout instead, run `go build -o spotui ./cmd/spotui` (or `tas
 
 ```bash
 spotui --help              # full command reference
-spotui login --client-id "$SPOTUI_CLIENT_ID"
+spotui login               # log in again, or switch app with --client-id
 spotui devices
 spotui search "daft punk"
 spotui play track 3        # or a Spotify ID/URI, from search results
 spotui use kitchen         # move playback to a device, by substring match
 spotui status              # what is playing
 spotui volume 40           # also: seek 1:30, shuffle on, repeat context
-spotui tui
 ```
 
-### Local Playback
+Shell completions are included in the packages; otherwise see `spotui completion --help`.
+
+### Local Playback (Linux)
 
 ```bash
 spotui local status
@@ -92,7 +96,7 @@ On PipeWire desktops, leave `audio_device` empty unless you need to force a sink
 
 ## TUI
 
-Run `spotui tui` for the interactive interface. Type a query and press `Enter` to search, then `↓` to move into the results and `Enter` to play.
+Run `spotui` for the interactive interface. Type a query and press `Enter` to search, then `↓` to move into the results and `Enter` to play.
 
 | Key | Action |
 | --- | --- |
@@ -146,7 +150,7 @@ export SPOTUI_REDIRECT_URI=http://127.0.0.1:8888/callback
 
 **Linux audio backend issues** — on PipeWire, prefer an upstream `spotifyd` full build with `backend = "pulseaudio"`, and avoid forcing `audio_device`. PortAudio-specific device errors are usually a `spotifyd` build issue, not `spotui`.
 
-**Login expired** — `spotui login --client-id "$SPOTUI_CLIENT_ID"`. Spotify ends every login after about six months, so this is expected occasionally.
+**Login expired** — run `spotui login`. Spotify ends every login after about six months, so this is expected occasionally.
 
 **Premium required** — playback control requires Spotify Premium.
 

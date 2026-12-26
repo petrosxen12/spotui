@@ -155,7 +155,7 @@ func getLocalPlayerStatus(service app.PlayerService) (localPlayerStatus, error) 
 		return localPlayerStatus{supported: true}, err
 	}
 	return localPlayerStatus{
-		supported:       true,
+		supported:       !status.Unsupported,
 		binaryAvailable: status.Binary.Available,
 		process:         status.Process.State,
 		device:          status.Device.Name,

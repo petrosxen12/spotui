@@ -168,6 +168,9 @@ func (m *Manager) Refresh(ctx context.Context, token *Token) (*Token, error) {
 	if refreshed.RefreshToken == "" {
 		refreshed.RefreshToken = token.RefreshToken
 	}
+	if refreshed.Scope == "" {
+		refreshed.Scope = token.Scope
+	}
 	if err := SaveToken(refreshed); err != nil {
 		return nil, err
 	}

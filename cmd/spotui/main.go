@@ -6,12 +6,9 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/petrosxen12/spotui/internal/app"
-	"github.com/petrosxen12/spotui/internal/auth"
 	"github.com/petrosxen12/spotui/internal/config"
-	"github.com/petrosxen12/spotui/internal/ui"
 	"github.com/spf13/cobra"
 )
 
@@ -25,11 +22,17 @@ func main() {
 func newRootCmd() *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:           "spotui",
-		Short:         "Spotify controller with CLI and TUI modes",
+		Short:         "Control Spotify from your terminal",
+		Long:          "Control Spotify from your terminal.\n\nRun spotui with no arguments to open the interactive interface; the first run walks you through login.",
+		Version:       buildVersion(),
+		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmd.Help()
+			if !isInteractive() {
+				return cmd.Help()
+			}
+			return runTUI(cmd.Context())
 		},
 	}
 
@@ -53,18 +56,10 @@ func newRootCmd() *cobra.Command {
 func newTUICmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "tui",
-		Short: "Launch the Bubble Tea terminal UI",
+		Short: "Open the interactive interface (same as running spotui)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := config.Load()
-			if err != nil {
-				return err
-			}
-			service, err := app.NewPlayerService(cfg)
-			if err != nil {
-				return err
-			}
-			return ui.Run(service)
+			return runTUI(cmd.Context())
 		},
 	}
 }
@@ -75,7 +70,7 @@ func newLoginCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Authenticate with Spotify using Authorization Code with PKCE",
+		Short: "Log in to Spotify",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load()
@@ -88,6 +83,11 @@ func newLoginCmd() *cobra.Command {
 			if redirectURI == "" {
 				redirectURI = cfg.RedirectURI
 			}
+			if clientID == "" && isInteractive() {
+				if clientID, err = promptClientID(os.Stdin, os.Stdout, redirectURI); err != nil {
+					return err
+				}
+			}
 			if clientID == "" {
 				return errors.New("missing Spotify client ID; set SPOTUI_CLIENT_ID, config.json, or pass --client-id")
 			}
@@ -97,20 +97,7 @@ func newLoginCmd() *cobra.Command {
 
 			cfg.ClientID = clientID
 			cfg.RedirectURI = redirectURI
-			if err := config.Save(cfg); err != nil {
-				return err
-			}
-
-			manager, err := auth.NewManager(cfg)
-			if err != nil {
-				return err
-			}
-			token, err := manager.Login(cmd.Context())
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Login complete. Access token expires at %s.\n", token.ExpiresAt.Format(time.RFC3339))
-			return nil
+			return login(cmd.Context(), cfg)
 		},
 	}
 
